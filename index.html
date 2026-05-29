@@ -1,0 +1,4418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Artemis II — Complex Plane Navigation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #080c18; overflow: hidden; }
+canvas { position: fixed; top: 0; left: 0; display: block; }
+#bg3d  { z-index: 1; pointer-events: none; }
+#mid3d { z-index: 2; pointer-events: none; }
+#c     { z-index: 3; }
+
+/* ── Full-screen fade overlay ───────────────────────────────── */
+#fade-overlay {
+  position: fixed; inset: 0; z-index: 180;
+  background: #080c18;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.52s ease-in-out;
+}
+#fade-overlay.fade-in  { opacity: 1; pointer-events: all; }
+#fade-overlay.fade-out { opacity: 0; pointer-events: none; }
+
+/* ── Scanline overlay ───────────────────────────────────────── */
+#scanline {
+  position: fixed; inset: 0; pointer-events: none; z-index: 10;
+  background: repeating-linear-gradient(
+    0deg, transparent 0px, transparent 2px,
+    rgba(0,0,0,0.025) 2px, rgba(0,0,0,0.025) 4px
+  );
+}
+body.cutscene-active .hp,
+body.cutscene-active #dpad,
+body.cutscene-active #scanline,
+body.cutscene-active #boss-banner {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ── HUD panel base ─────────────────────────────────────────── */
+.hp {
+  position: fixed;
+  background: rgba(8,14,32,0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(90,245,216,0.22);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 13px;
+  line-height: 1.75;
+  color: rgba(255,255,255,0.75);
+  z-index: 20;
+}
+.hp::before {
+  content: '';
+  position: absolute; top: -2px; left: -2px;
+  width: 10px; height: 10px;
+  border-top: 2px solid rgba(90,245,216,0.85);
+  border-left: 2px solid rgba(90,245,216,0.85);
+}
+.hp::after {
+  content: '';
+  position: absolute; bottom: -2px; right: -2px;
+  width: 10px; height: 10px;
+  border-bottom: 2px solid rgba(90,245,216,0.85);
+  border-right: 2px solid rgba(90,245,216,0.85);
+}
+
+/* ── Top-left: title ────────────────────────────────────────── */
+#hud-tl { top: 16px; left: 16px; }
+.title-main {
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 19px; font-weight: 800; letter-spacing: 1.5px;
+  color: #5af5d8; line-height: 1.35;
+}
+.title-sub {
+  font-size: 11px; font-weight: 400; letter-spacing: 2.5px;
+  color: rgba(255,255,255,0.42); margin-top: 4px;
+}
+
+/* ── Top-right: state vector ────────────────────────────────── */
+#hud-tr { top: 16px; right: 16px; text-align: right; }
+.sv-row { margin: 2px 0; }
+.sv-lbl { color: rgba(90,245,216,0.72); }
+.sv-val { color: #e2e8f0; font-size: 14px; font-weight: 600; }
+.sv-sep { height: 1px; background: rgba(90,245,216,0.18); margin: 8px 0; }
+.sv-cnt { color: rgba(90,245,216,0.72); font-size: 12px; }
+
+/* ── Middle-left: operations log ────────────────────────────── */
+#hud-ml { top: 50%; left: 16px; transform: translateY(-50%); }
+.log-hdr {
+  font-size: 12px; letter-spacing: 2px;
+  color: rgba(90,245,216,0.70); text-transform: uppercase;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(90,245,216,0.18); padding-bottom: 4px;
+}
+.log-item {
+  font-size: 12px; color: rgba(90,245,216,0.60);
+  border-left: 2px solid rgba(90,245,216,0.15);
+  padding-left: 7px; margin-bottom: 3px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 260px;
+}
+.log-item.fresh { color: rgba(90,245,216,0.95); border-left-color: rgba(90,245,216,0.70); }
+
+/* ── Bottom-left: mission phase ─────────────────────────────── */
+#hud-bl { bottom: 16px; left: 16px; }
+.phase-hdr {
+  font-size: 12px; letter-spacing: 2px;
+  color: rgba(90,245,216,0.70); text-transform: uppercase; margin-bottom: 5px;
+}
+.phase-val {
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 15px; letter-spacing: 1px; color: #5af5d8;
+}
+.phase-val.warn    { color: #ffa940; }
+.phase-val.alert   { color: #fc3d21; }
+.phase-val.success { color: #88e0a0; }
+
+/* ── Bottom-right: controls ─────────────────────────────────── */
+#hud-br {
+  bottom: 16px; right: 16px;
+  font-size: 12px; color: rgba(90,245,216,0.70); line-height: 2.0;
+}
+#hud-br kbd {
+  background: rgba(8,14,32,0.7);
+  border: 1px solid rgba(90,245,216,0.35);
+  border-radius: 2px; padding: 0 6px;
+  color: rgba(90,245,216,0.85);
+  font-family: 'Pretendard', 'Inter', sans-serif; font-size: 12px;
+}
+
+/* ── Floating formula ───────────────────────────────────────── */
+@keyframes floatUp {
+  0%   { opacity: 1;   transform: translateY(0)     scale(1);    }
+  15%  { opacity: 1;   transform: translateY(-12px)  scale(1.04); }
+  100% { opacity: 0;   transform: translateY(-56px)  scale(0.94); }
+}
+.float-eq {
+  position: fixed; pointer-events: none; z-index: 50;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 18px; font-weight: 700;
+  color: #5af5d8;
+  text-shadow: 0 0 12px rgba(90,245,216,0.90), 0 0 28px rgba(90,245,216,0.45);
+  white-space: nowrap;
+  animation: floatUp 1.3s ease-out forwards;
+}
+
+/* ── Modal overlay ──────────────────────────────────────────── */
+.modal-wrap {
+  position: fixed; inset: 0; z-index: 100;
+  display: none;
+  align-items: center; justify-content: center;
+  background: rgba(8,12,24,0.84);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.modal-wrap.visible { display: flex; }
+
+.modal-box {
+  background: rgba(10,16,34,0.98);
+  border: 1px solid rgba(90,245,216,0.20);
+  border-radius: 12px;
+  padding: 28px 32px;
+  max-width: 460px; width: 92%;
+  max-height: 92vh; overflow-y: auto; overflow-x: hidden;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  color: rgba(255,255,255,0.80);
+  position: relative;
+}
+.modal-box::before {
+  content: '';
+  position: absolute; top: 0; left: 0;
+  width: 14px; height: 14px;
+  border-top: 2px solid rgba(90,245,216,0.9);
+  border-left: 2px solid rgba(90,245,216,0.9);
+}
+.modal-box::after {
+  content: '';
+  position: absolute; bottom: 0; right: 0;
+  width: 14px; height: 14px;
+  border-bottom: 2px solid rgba(90,245,216,0.9);
+  border-right: 2px solid rgba(90,245,216,0.9);
+}
+.modal-title {
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 22px; font-weight: 800; letter-spacing: 1px;
+  color: #5af5d8; margin-bottom: 4px; line-height: 1.3;
+}
+.modal-title.success { color: #34d399; }
+.modal-title.alert   { color: #fc3d21; }
+.modal-sub {
+  font-size: 11px; font-weight: 500; letter-spacing: 2.5px;
+  color: rgba(255,255,255,0.38); margin-bottom: 18px;
+}
+.modal-body {
+  font-size: 13px; line-height: 1.9;
+  color: rgba(255,255,255,0.72);
+}
+.modal-divider {
+  height: 1px; background: rgba(90,245,216,0.12); margin: 14px 0;
+}
+.modal-key-row {
+  display: flex; align-items: baseline; gap: 10px;
+  margin-bottom: 8px; font-size: 13px;
+}
+.modal-key {
+  background: rgba(8,14,32,0.7);
+  border: 1px solid rgba(90,245,216,0.38);
+  border-radius: 2px; padding: 2px 8px;
+  color: rgba(90,245,216,0.90); font-size: 13px;
+  min-width: 60px; text-align: center; flex-shrink: 0;
+}
+.modal-key-desc { color: rgba(90,245,216,0.72); }
+.modal-key-formula { color: #e2e8f0; font-size: 12px; margin-left: auto; }
+.modal-stat-row {
+  display: flex; justify-content: space-between;
+  margin-bottom: 6px; font-size: 13px;
+}
+.modal-stat-lbl { color: rgba(90,245,216,0.60); }
+.modal-stat-val { color: #e2e8f0; font-weight: 600; }
+.modal-edu {
+  font-size: 12px; line-height: 1.95;
+  color: rgba(255,255,255,0.50);
+  border-left: 2px solid rgba(90,245,216,0.30);
+  padding-left: 11px; margin-top: 14px;
+}
+.modal-btn {
+  margin-top: 20px; width: 100%;
+  background: #5af5d8;
+  border: none;
+  border-radius: 6px;
+  color: #080c18;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 14px; font-weight: 700; letter-spacing: 1px;
+  padding: 13px; cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+.modal-btn:hover {
+  background: #5af5d8;
+  box-shadow: 0 4px 24px rgba(90,245,216,0.45);
+  transform: translateY(-1px);
+}
+.modal-btn.danger {
+  border-color: rgba(252,61,33,0.45); color: #fc3d21;
+  background: rgba(252,61,33,0.06);
+}
+.modal-btn.danger:hover {
+  background: rgba(252,61,33,0.13);
+  box-shadow: 0 0 18px rgba(252,61,33,0.22);
+}
+
+/* ── D-Pad ──────────────────────────────────────────────────── */
+#dpad {
+  position: fixed;
+  bottom: 18px; right: 18px;
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dpad-row { display: flex; gap: 5px; }
+.dpad-btn {
+  width: 52px; height: 52px;
+  background: rgba(8,14,32,0.78);
+  border: 1px solid rgba(90,245,216,0.28);
+  border-radius: 5px;
+  color: #5af5d8;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 14px; font-weight: bold;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; touch-action: manipulation;
+  transition: background 0.1s, transform 0.1s, box-shadow 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+.dpad-btn:active, .dpad-btn.pressed {
+  background: rgba(90,245,216,0.17);
+  box-shadow: 0 0 14px rgba(90,245,216,0.38);
+  transform: scale(0.93);
+}
+.dpad-spacer { width: 52px; height: 52px; }
+
+/* ── COMPLEX CHOICE DEVICE panel ────────────────────────────── */
+#choice-panel {
+  position: fixed;
+  bottom: 14px; right: 18px; left: auto; transform: none;
+  width: min(600px, 58vw);
+  background: rgba(10,16,34,0.96);
+  border: 1px solid rgba(90,245,216,0.20);
+  border-radius: 10px;
+  padding: 14px 20px 16px;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 13px; color: rgba(255,255,255,0.72);
+  z-index: 25;
+}
+#choice-panel::before {
+  content:''; position:absolute; top:-2px; left:-2px;
+  width:14px; height:14px;
+  border-top:2px solid rgba(90,245,216,0.9);
+  border-left:2px solid rgba(90,245,216,0.9);
+}
+#choice-panel::after {
+  content:''; position:absolute; bottom:-2px; right:-2px;
+  width:14px; height:14px;
+  border-bottom:2px solid rgba(90,245,216,0.9);
+  border-right:2px solid rgba(90,245,216,0.9);
+}
+.cp-header {
+  font-size:13px; letter-spacing:3px;
+  color:rgba(90,245,216,0.82); text-transform:uppercase;
+  margin-bottom:12px;
+  border-bottom:1px solid rgba(90,245,216,0.22); padding-bottom:7px;
+  display:flex; justify-content:space-between;
+}
+.cp-node-name { font-size:18px; letter-spacing:1px; color:#5af5d8; margin-bottom:6px; font-weight:600; }
+.cp-period    { font-size:14px; color:rgba(90,245,216,0.78); margin-bottom:13px; }
+.cp-choices   { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
+.cp-btn {
+  background:rgba(255,255,255,0.04);
+  border:1px solid rgba(255,255,255,0.12); border-radius:6px;
+  color:#e2e8f0;
+  font-family:'Pretendard', 'Inter', sans-serif; font-size:15px; font-weight:500;
+  padding:10px 18px; cursor:pointer; white-space:nowrap;
+  transition:all 0.15s;
+}
+.cp-btn:hover  { background:rgba(90,245,216,0.12); border-color:rgba(90,245,216,0.50); box-shadow:0 0 16px rgba(90,245,216,0.20); }
+.cp-btn.selected { border-color:#5af5d8; background:rgba(90,245,216,0.18); color:#5af5d8; box-shadow:0 0 12px rgba(90,245,216,0.25); }
+.cp-feedback      { font-size:14px; min-height:20px; margin-top:7px; font-weight:600; }
+.cp-feedback.ok   { color:#88e0a0; }
+.cp-feedback.warn { color:#ffa940; }
+.cp-meta { font-size:13px; color:rgba(90,245,216,0.65); margin-top:8px; }
+.burn-btn {
+  width: 100%;
+  margin-top: 12px;
+  background: rgba(90,245,216,0.10);
+  border: 1px solid rgba(90,245,216,0.28);
+  border-radius: 6px;
+  color: rgba(90,245,216,0.62);
+  cursor: not-allowed;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  padding: 11px 14px;
+  transition: all 0.15s;
+}
+.burn-btn.ready {
+  background: linear-gradient(90deg, rgba(90,245,216,0.92), rgba(136,224,160,0.92));
+  border-color: rgba(90,245,216,0.95);
+  box-shadow: 0 0 22px rgba(90,245,216,0.28);
+  color: #06131a;
+  cursor: pointer;
+}
+.burn-btn.ready:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 0 28px rgba(90,245,216,0.42);
+}
+
+/* ── KaTeX overrides ────────────────────────────────────────── */
+.cp-btn .katex          { font-size: 1.15em; color: #d4eeff; }
+.cp-btn.selected .katex { color: #5af5d8; }
+.cp-btn                 { min-height: 46px; display:flex; align-items:center; justify-content:center; }
+.sv-val .katex          { font-size: 1.0em; color: #e2e8f0; }
+.katex-display          { margin: 0; }
+
+/* ── Boss plane (complex plane canvas UI) ───────────────────── */
+#boss-plane-layout {
+  display: flex; gap: 14px; align-items: flex-start; margin: 6px 0 10px;
+}
+#boss-plane-slot {
+  width: 220px; height: 220px; flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(90,245,216,0.18);
+  /* actual drawing done on main ctx at this element's screen rect */
+}
+#boss-info-col {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+}
+#boss-lock-dots {
+  display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 4px;
+}
+.bld { /* boss-lock-dot */
+  width: 11px; height: 11px; border-radius: 50%;
+  border: 1.5px solid rgba(90,245,216,0.30);
+  background: transparent; transition: all 0.25s;
+  flex-shrink: 0;
+}
+.bld.locked {
+  background: #58dc8c; border-color: #58dc8c;
+  box-shadow: 0 0 7px #58dc8c;
+}
+.bld.target-dot {
+  border-color: #ff8028;
+  box-shadow: 0 0 9px rgba(255,128,40,0.7);
+  animation: bldPulse 0.75s ease-in-out infinite alternate;
+}
+@keyframes bldPulse {
+  from { box-shadow: 0 0 5px rgba(255,128,40,0.4); }
+  to   { box-shadow: 0 0 14px rgba(255,128,40,1.0); }
+}
+#boss-angle-badge {
+  display: inline-block;
+  font-size: 22px; font-weight: 700; letter-spacing: 1px;
+  color: #ff8028; text-shadow: 0 0 14px rgba(255,128,40,0.7);
+  margin: 2px 0;
+}
+#boss-plane-hint {
+  font-size: 10px; color: rgba(90,245,216,0.40);
+  line-height: 1.55; margin-top: 6px;
+}
+
+/* ── Boss battle announcement banner ──────────────────────── */
+#boss-banner {
+  position: fixed;
+  top: 50%; left: 0; right: 0;
+  transform: translateY(-50%) scaleY(0);
+  transform-origin: center center;
+  z-index: 160;
+  pointer-events: none;
+}
+@keyframes bossBannerAnim {
+  0%   { transform: translateY(-50%) scaleY(0);    opacity: 0; }
+  12%  { transform: translateY(-50%) scaleY(1.06); opacity: 1; }
+  18%  { transform: translateY(-50%) scaleY(0.97); opacity: 1; }
+  22%  { transform: translateY(-50%) scaleY(1);    opacity: 1; }
+  75%  { transform: translateY(-50%) scaleY(1);    opacity: 1; }
+  100% { transform: translateY(-50%) scaleY(0);    opacity: 0; }
+}
+#boss-banner.show {
+  animation: bossBannerAnim 3.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.boss-tape {
+  height: 30px;
+  background: repeating-linear-gradient(
+    -52deg,
+    #f0bc00 0px, #f0bc00 20px,
+    #181818 20px, #181818 40px
+  );
+}
+#boss-tape-center {
+  background: rgba(4, 6, 16, 0.97);
+  border-top:    3px solid #f0bc00;
+  border-bottom: 3px solid #f0bc00;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 18px 0;
+}
+.boss-deco-line {
+  flex: 1;
+  max-width: 120px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #f0bc00);
+  box-shadow: 0 0 8px #f0bc00;
+}
+.boss-deco-line.right {
+  background: linear-gradient(90deg, #f0bc00, transparent);
+}
+#boss-banner-text {
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 54px;
+  font-weight: 900;
+  letter-spacing: 18px;
+  color: #f0bc00;
+  text-shadow:
+    0 0 24px rgba(240,188,0,0.9),
+    0 0 60px rgba(240,120,0,0.45);
+}
+#boss-banner-sub {
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 5px;
+  color: rgba(240,188,0,0.65);
+  text-align: center;
+  padding: 5px 0 2px;
+  background: rgba(4,6,16,0.97);
+  border-bottom: 1px solid rgba(240,188,0,0.3);
+}
+
+/* ── Launch panel ───────────────────────────────────────────── */
+#launch-panel {
+  position: fixed; top: 50%; right: 20px; transform: translateY(-50%);
+  width: min(460px, 42vw);
+  background: rgba(8,14,32,0.96);
+  border: 1px solid rgba(90,245,216,0.22);
+  border-radius: 10px;
+  padding: 22px 26px;
+  font-family: 'Pretendard', 'Inter', sans-serif;
+  z-index: 25; display: none; flex-direction: column; gap: 16px;
+}
+.lp-header { border-bottom: 1px solid rgba(90,245,216,0.15); padding-bottom: 12px; }
+.lp-title-text {
+  display: block; font-size: 17px; font-weight: 800;
+  letter-spacing: 1.5px; color: #5af5d8; margin-bottom: 3px;
+}
+.lp-subtitle {
+  font-size: 10px; letter-spacing: 2.5px; font-weight: 400;
+  color: rgba(255,255,255,0.35);
+}
+.lp-section-head {
+  font-size: 11px; font-weight: 600; letter-spacing: 2px;
+  color: rgba(90,245,216,0.65); text-transform: uppercase; margin-bottom: 10px;
+}
+.lp-def {
+  font-size: 13px; line-height: 1.85; color: rgba(255,255,255,0.72);
+  margin-bottom: 12px;
+}
+.lp-def em  { color: #5af5d8; font-style: normal; }
+.lp-def strong { color: #ffffff; }
+.lp-example-box {
+  background: rgba(90,245,216,0.04);
+  border: 1px solid rgba(90,245,216,0.12);
+  border-radius: 6px; padding: 12px 16px; margin-bottom: 10px;
+}
+.lp-ex-label {
+  font-size: 11px; color: rgba(90,245,216,0.55);
+  letter-spacing: 1.5px; margin-bottom: 8px;
+}
+.lp-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.lp-table td { padding: 2px 8px; color: rgba(255,255,255,0.65); }
+.lp-table td:first-child { color: #5af5d8; font-weight: 600; width: 40px; }
+.lp-table td:nth-child(2) { color: rgba(255,255,255,0.35); width: 20px; }
+.lp-row-hit td { color: #ffffff !important; }
+.lp-row-hit td:first-child { color: #5af5d8 !important; }
+.lp-row-hit td:last-child { color: #5af5d8; font-weight: 700; font-size: 13px; }
+.lp-rule-text {
+  font-size: 11.5px; line-height: 1.8;
+  color: rgba(255,255,255,0.42);
+}
+.lp-divider { height: 1px; background: rgba(90,245,216,0.12); }
+.lp-ch-desc {
+  font-size: 13px; color: rgba(255,255,255,0.75);
+  margin-bottom: 13px; line-height: 1.6;
+}
+.lp-ch-desc strong { color: #5af5d8; font-size: 15px; }
+.lp-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.lp-feedback {
+  font-size: 13px; font-weight: 600; min-height: 20px;
+  color: rgba(90,245,216,0.75);
+}
+.lp-feedback.ok   { color: #34d399; }
+.lp-feedback.warn { color: #ffa940; }
+
+/* ── Responsive ─────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  #hud-ml { display: none; }
+  #hud-br { display: none; }
+  #dpad   { display: none; }
+  .hp { padding: 8px 10px; }
+  .title-main { font-size: 12px; }
+  .modal-box { padding: 22px 20px; }
+}
+@media (pointer: coarse) {
+  #hud-br { display: none; }
+  #dpad   { display: none; }
+}
+</style>
+</head>
+<body>
+<canvas id="bg3d"></canvas>
+<canvas id="mid3d"></canvas>
+<canvas id="c"></canvas>
+<div id="scanline"></div>
+<div id="fade-overlay"></div>
+
+<!-- Boss battle banner -->
+<div id="boss-banner">
+  <div class="boss-tape"></div>
+  <div id="boss-tape-center">
+    <div class="boss-deco-line"></div>
+    <span id="boss-banner-text">BOSS FIGHT</span>
+    <div class="boss-deco-line right"></div>
+  </div>
+  <div id="boss-banner-sub">⚠ LAGRANGE POINT L2 &nbsp;·&nbsp; FINAL CYCLE LOCK ⚠</div>
+  <div class="boss-tape"></div>
+</div>
+
+<!-- HUD panels -->
+<div class="hp" id="hud-tl">
+  <div class="title-main">ARTEMIS II // ORION</div>
+  <div class="title-sub">COMPLEX NAVIGATION SYS</div>
+</div>
+
+<div class="hp" id="hud-tr">
+  <div class="sv-row"><span class="sv-lbl" id="lbl-psi"></span><span class="sv-val" id="sv-psi"></span></div>
+  <div class="sv-row"><span class="sv-lbl" id="lbl-z"></span><span class="sv-val" id="sv-z"></span></div>
+  <div class="sv-row"><span class="sv-lbl" id="lbl-dist"></span><span class="sv-val" id="sv-dist">16.56</span></div>
+  <div class="sv-sep"></div>
+  <div class="sv-cnt">NODE <span id="sv-adv">0/6</span> &nbsp;&nbsp; LOCK <span id="sv-rot">0/4</span></div>
+</div>
+
+<div class="hp" id="hud-ml">
+  <div class="log-hdr">Operations Log</div>
+  <ul id="log-ul" style="list-style:none;"></ul>
+</div>
+
+<div class="hp" id="hud-bl">
+  <div class="phase-hdr">Mission Phase</div>
+  <div class="phase-val" id="phase-val">LAUNCH VECTOR LOCKED</div>
+</div>
+
+<div class="hp" id="hud-br">
+  <button onclick="cameraPan={x:0,y:0};" style="background:rgba(8,14,32,0.7);border:1px solid rgba(90,245,216,0.28);color:rgba(90,245,216,0.62);font-family:inherit;font-size:9px;letter-spacing:1px;padding:4px 9px;cursor:pointer;">RESET VIEW</button>
+</div>
+
+<!-- D-Pad -->
+<div id="dpad" aria-label="Directional controls">
+  <div class="dpad-row">
+    <div class="dpad-spacer"></div>
+    <button class="dpad-btn" id="btn-w" aria-label="Advance">W</button>
+    <div class="dpad-spacer"></div>
+  </div>
+  <div class="dpad-row">
+    <button class="dpad-btn" id="btn-a" aria-label="Rotate left">A</button>
+    <button class="dpad-btn" id="btn-s" aria-label="Reverse">S</button>
+    <button class="dpad-btn" id="btn-d" aria-label="Rotate right">D</button>
+  </div>
+</div>
+
+<!-- COMPLEX CHOICE DEVICE -->
+<div id="choice-panel">
+  <!-- Node mode -->
+  <div id="cp-node-mode">
+    <div class="cp-header">
+      <span>COMPLEX CHOICE DEVICE</span>
+      <span id="cp-progress">NODE 1 / 6</span>
+    </div>
+    <div class="cp-node-name" id="cp-node-name">UNITY MODULE</div>
+    <div class="cp-period" id="cp-period">Required period  n = 4</div>
+    <div class="cp-choices" id="cp-choices"></div>
+    <div class="cp-meta" id="cp-meta">w = —&nbsp;&nbsp;&nbsp;order(w) = —</div>
+    <div class="cp-feedback" id="cp-feedback"></div>
+    <button class="burn-btn" id="btn-node-burn" disabled>BURN LOCKED</button>
+  </div>
+  <!-- Final boss mode -->
+  <div id="cp-boss-mode" style="display:none;">
+    <div class="cp-header">
+      <span>LAGRANGE POINT L2 // FINAL CYCLE LOCK</span>
+      <span id="cp-boss-lock">LOCK 0/n</span>
+    </div>
+
+    <div id="boss-plane-layout">
+      <!-- placeholder: actual drawing happens on main #c canvas via drawBossPlane() -->
+      <div id="boss-plane-slot"></div>
+
+      <!-- Right-side info column -->
+      <div id="boss-info-col">
+        <div class="cp-node-name" id="cp-boss-title">ζₙ SEQUENCE</div>
+        <div class="cp-period" id="cp-boss-zeta">ζₙ = —</div>
+        <div id="boss-angle-badge" style="display:none;">—°</div>
+        <div class="cp-period" id="cp-boss-target" style="display:none;margin-bottom:0;"></div>
+        <div id="boss-lock-dots"></div>
+        <div class="cp-feedback" id="cp-boss-feedback"></div>
+      </div>
+    </div>
+
+    <!-- Temporary choice buttons (until throwing mechanic) -->
+    <div class="cp-choices" id="cp-boss-choices"></div>
+    <div class="cp-meta" id="cp-boss-meta">선택한 값: —</div>
+
+    <div id="boss-plane-hint">
+      ζₙ을 반복해서 곱하면 복소평면 위에서 같은 각도만큼 회전하고,<br>ζₙⁿ = 1이 되면 한 주기가 완성됩니다.
+    </div>
+  </div>
+</div>
+
+<!-- Boss plane overlay canvas — positioned via JS over #boss-plane-slot -->
+<!-- Global CSS: canvas { position:fixed } already applied; we override top/left/z-index inline -->
+<canvas id="boss-plane-canvas" style="display:none;top:-9999px;left:-9999px;z-index:30;border-radius:8px;border:1px solid rgba(90,245,216,0.22);"></canvas>
+
+<!-- Start modal -->
+<div class="modal-wrap" id="modal-start">
+  <div class="modal-box">
+    <div class="modal-title">ARTEMIS II // ORION</div>
+    <div class="modal-sub">COMPLEX ORDER NAVIGATION</div>
+    <div class="modal-body">
+      지구 기지에서 출발해 라그랑주 점 L2까지 오리온을 이끌어라. 궤도 노드마다 요구 위수(order) n을 만족하는 복소수 ω를 선택하면 BURN 벡터가 잠기고, 직접 점화해 다음 노드로 이동한다. 6개 노드 클리어 후 L2 보스전에 도전하라.
+    </div>
+    <div class="modal-divider"></div>
+    <div class="modal-key-row">
+      <span class="modal-key">클릭</span>
+      <span class="modal-key-desc">복소수 ω 선택</span>
+      <span class="modal-key-formula">ord(ω) = n</span>
+    </div>
+    <div class="modal-key-row">
+      <span class="modal-key">정답</span>
+      <span class="modal-key-desc">BURN 벡터 잠금</span>
+      <span class="modal-key-formula">z → node</span>
+    </div>
+    <div class="modal-key-row">
+      <span class="modal-key">BOSS</span>
+      <span class="modal-key-desc">ζₙ 거듭제곱 순서 입력</span>
+      <span class="modal-key-formula">ζₙⁿ = 1</span>
+    </div>
+    <button class="modal-btn" id="btn-start">LAUNCH MISSION</button>
+  </div>
+</div>
+
+<!-- Launch scene: right-side theory + challenge panel -->
+<div id="launch-panel">
+  <div class="lp-header">
+    <span class="lp-title-text">LAUNCH AUTHORIZATION</span>
+    <span class="lp-subtitle">SLS ORION · DEPARTURE SEQUENCE</span>
+  </div>
+  <div>
+    <div class="lp-section-head">복소수 위수 (Multiplicative Order)</div>
+    <div class="lp-def">
+      복소수 <em>w</em>의 위수 <em>ord(w) = n</em>이란,<br>
+      <strong>w<sup>n</sup> = 1</strong> 을 만족하는 <em>가장 작은 양의 정수 n</em>입니다.
+    </div>
+    <div class="lp-example-box">
+      <div class="lp-ex-label">예시 &nbsp;/&nbsp; w = i</div>
+      <table class="lp-table">
+        <tr><td>i¹</td><td>=</td><td>i</td></tr>
+        <tr><td>i²</td><td>=</td><td>−1</td></tr>
+        <tr><td>i³</td><td>=</td><td>−i</td></tr>
+        <tr class="lp-row-hit"><td>i⁴</td><td>=</td><td><strong>1 ✓</strong></td><td>→ ord(i) = <strong>4</strong></td></tr>
+      </table>
+    </div>
+    <div class="lp-rule-text">
+      단위원(|w| = 1) 위의 복소수 중 wⁿ = 1을 만족하는 값을 단위근이라 하며 유한한 위수를 가집니다.<br>
+      위수가 n이면 복소평면에서 n번 곱했을 때 처음으로 1에 귀환합니다.
+    </div>
+  </div>
+  <div class="lp-divider"></div>
+  <div>
+    <div class="lp-section-head">LAUNCH CODE INPUT</div>
+    <div class="lp-ch-desc" id="lp-desc">—</div>
+    <div class="lp-choices" id="lp-choices"></div>
+    <div class="lp-feedback" id="lp-feedback"></div>
+  </div>
+</div>
+
+<!-- Success modal -->
+<div class="modal-wrap" id="modal-win">
+  <div class="modal-box">
+    <div class="modal-title success">MISSION SUCCESS</div>
+    <div class="modal-sub">FINAL CYCLE LOCK COMPLETE</div>
+    <div class="modal-divider"></div>
+    <div class="modal-stat-row">
+      <span class="modal-stat-lbl">Orbit Nodes Cleared</span>
+      <span class="modal-stat-val" id="win-adv">—</span>
+    </div>
+    <div class="modal-stat-row">
+      <span class="modal-stat-lbl">Boss Cycle Locks</span>
+      <span class="modal-stat-val" id="win-rot">—</span>
+    </div>
+    <div class="modal-stat-row">
+      <span class="modal-stat-lbl">Final ψ</span>
+      <span class="modal-stat-val" id="win-psi">—</span>
+    </div>
+    <div class="modal-stat-row">
+      <span class="modal-stat-lbl">Final z</span>
+      <span class="modal-stat-val" id="win-z">—</span>
+    </div>
+    <div class="modal-edu">
+      선택한 주기의 모든 회전 순서를 완성했습니다. 복소수 곱셈이 평면 회전을 표현한다는 것을 확인했습니다.<br><br>
+      같은 원리가 사원수(Quaternion)로 확장되어 실제 우주선의 3차원 자세제어를 담당합니다.
+    </div>
+    <button class="modal-btn" id="btn-replay">REPLAY MISSION</button>
+  </div>
+</div>
+
+<!-- Failure modal -->
+<div class="modal-wrap" id="modal-lose">
+  <div class="modal-box">
+    <div class="modal-title alert">MISSION ABORT</div>
+    <div class="modal-sub">COLLISION DETECTED</div>
+    <div class="modal-divider"></div>
+    <div class="modal-body">
+      Orion has collided with a debris field at coordinates
+      <span id="lose-coord" style="color:#ffa940; font-weight:bold;">—</span>
+    </div>
+    <button class="modal-btn danger" id="btn-retry">RETRY MISSION</button>
+  </div>
+</div>
+
+<script>
+// ─── Complex arithmetic ──────────────────────────────────────────────────────
+function cmul(a, b) {
+  return { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re };
+}
+function cadd(a, b) { return { re: a.re + b.re, im: a.im + b.im }; }
+function csub(a, b) { return { re: a.re - b.re, im: a.im - b.im }; }
+function cabs(a)    { return Math.sqrt(a.re * a.re + a.im * a.im); }
+
+const I       = { re:  0, im:  1 };
+const NEG_I   = { re:  0, im: -1 };
+const NEG_ONE = { re: -1, im:  0 };
+
+function near(a, b, tol = 0.05) {
+  return Math.hypot(a.re - b.re, a.im - b.im) < tol;
+}
+
+function complexOrder(w, maxN = 24) {
+  let p = { re: 1, im: 0 };
+  for (let n = 1; n <= maxN; n++) {
+    p = cmul(p, w);
+    if (near(p, { re: 1, im: 0 })) return n;
+  }
+  return null;
+}
+
+// ─── Orbital module data ─────────────────────────────────────────────────────
+const nodes = [
+  { name: "UNITY MODULE", position: { re: -1.2, im:  0.6 }, period: 4  },
+  { name: "COLUMBUS LAB", position: { re:  1.6, im:  1.6 }, period: 6  },
+  { name: "KIBO MODULE", position: { re:  3.1, im:  3.3 }, period: 3  },
+  { name: "CYGNUS CARGO", position: { re:  4.1, im:  5.3 }, period: 8  },
+  { name: "GATEWAY HALO", position: { re:  4.9, im:  7.2 }, period: 12 },
+  { name: "PPE ARRAY", position: { re:  6.3, im:  8.7 }, period: 6  },
+  { name: "LAGRANGE POINT L2", position: { re: 8.5, im: 8.0 }, finalBoss: true },
+];
+const REGULAR_NODE_COUNT = nodes.filter(node => !node.finalBoss).length;
+
+const choicePool = [
+  { label: "1",             latex: "1",                                      value: { re:  1,         im:  0         } },
+  { label: "-1",            latex: "-1",                                     value: { re: -1,         im:  0         } },
+  { label: "i",             latex: "i",                                      value: { re:  0,         im:  1         } },
+  { label: "-i",            latex: "-i",                                     value: { re:  0,         im: -1         } },
+  { label: "(-1+√3i)/2",   latex: "\\dfrac{-1+\\sqrt{3}\\,i}{2}",          value: { re: -0.5,       im:  0.8660254 } },
+  { label: "(-1-√3i)/2",   latex: "\\dfrac{-1-\\sqrt{3}\\,i}{2}",          value: { re: -0.5,       im: -0.8660254 } },
+  { label: "(1+√3i)/2",    latex: "\\dfrac{1+\\sqrt{3}\\,i}{2}",            value: { re:  0.5,       im:  0.8660254 } },
+  { label: "(1-√3i)/2",    latex: "\\dfrac{1-\\sqrt{3}\\,i}{2}",            value: { re:  0.5,       im: -0.8660254 } },
+  { label: "(1+i)/√2",     latex: "\\dfrac{1+i}{\\sqrt{2}}",                value: { re:  0.7071068, im:  0.7071068 } },
+  { label: "(1-i)/√2",     latex: "\\dfrac{1-i}{\\sqrt{2}}",                value: { re:  0.7071068, im: -0.7071068 } },
+  { label: "(√3+i)/2",     latex: "\\dfrac{\\sqrt{3}+i}{2}",                value: { re:  0.8660254, im:  0.5       } },
+  { label: "(√3-i)/2",     latex: "\\dfrac{\\sqrt{3}-i}{2}",                value: { re:  0.8660254, im: -0.5       } },
+  { label: "2",             latex: "2",                                      value: { re:  2,         im:  0         } },
+  { label: "(1+i)/2",      latex: "\\dfrac{1+i}{2}",                        value: { re:  0.5,       im:  0.5       } },
+];
+
+// ─── Node-game state ─────────────────────────────────────────────────────────
+let currentNodeIndex  = 0;
+let clearedNodes      = [];
+let currentChoices    = [];   // array of choicePool entries (length 5)
+let lastSelectedLabel = '';
+let lastComputedOrder = null;
+let nodeFeedback      = '';
+
+// ─── Final boss state ────────────────────────────────────────────────────────
+const FINAL_PERIOD = 4;
+let isFinalBoss          = false;
+let finalPeriod          = 0;
+let finalZeta            = null;   // ζₙ = cos(2π/n) + i·sin(2π/n)
+let finalSequence        = [];     // [ζₙ¹, ζₙ², …, ζₙⁿ]
+let finalSequenceIndex   = 0;      // next expected index (0-based)
+let finalBossChoices     = [];
+
+// ─── Ship travel animation ────────────────────────────────────────────────────
+const shipTravel = {
+  active:   false,
+  from:     { re: 0, im: 0 },
+  to:       { re: 0, im: 0 },
+  t:        0,
+  duration: 1.8,
+  onDone:   null,
+  route:    null,
+};
+let shipTrailPts = []; // {x, y, age} screen-space trail samples
+
+const outboundBezier = {
+  p0: { re: -6.0, im:  0.0 },
+  p1: { re:  8.0, im: -2.0 },
+  p2: { re:  2.5, im: 10.0 },
+  p3: { re:  8.5, im:  8.0 },
+};
+
+// ─── Return-journey bezier (L2 → Earth along blue orbit) ─────────────────────
+// Control points are the reflected red-orbit CPs (reflected about Earth-L2 chord),
+// then reversed (p1↔p2 swapped, start↔end swapped) for L2→Earth direction.
+const returnBezier = {
+  p0: { re:  8.50,  im:  8.00 },   // L2  (departure)
+  p1: { re:  6.99,  im:  1.86 },   // reflected cp2, reversed
+  p2: { re: -0.23,  im: 12.91 },   // reflected cp1, reversed
+  p3: { re: -6.00,  im:  0.00 },   // Earth (arrival)
+};
+let returnTravel = { active: false, t: 0, duration: 14.0 };
+
+function bezierPoint(b, t) {
+  const u = 1 - t;
+  return {
+    re: u*u*u*b.p0.re + 3*u*u*t*b.p1.re + 3*u*t*t*b.p2.re + t*t*t*b.p3.re,
+    im: u*u*u*b.p0.im + 3*u*u*t*b.p1.im + 3*u*t*t*b.p2.im + t*t*t*b.p3.im,
+  };
+}
+
+function closestOutboundT(point) {
+  let bestT = 0;
+  let bestD = Infinity;
+  const samples = 96;
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const p = bezierPoint(outboundBezier, t);
+    const d = Math.hypot(p.re - point.re, p.im - point.im);
+    if (d < bestD) {
+      bestD = d;
+      bestT = t;
+    }
+  }
+
+  let lo = Math.max(0, bestT - 1 / samples);
+  let hi = Math.min(1, bestT + 1 / samples);
+  for (let i = 0; i < 18; i++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    const p1 = bezierPoint(outboundBezier, m1);
+    const p2 = bezierPoint(outboundBezier, m2);
+    const d1 = Math.hypot(p1.re - point.re, p1.im - point.im);
+    const d2 = Math.hypot(p2.re - point.re, p2.im - point.im);
+    if (d1 < d2) hi = m2;
+    else lo = m1;
+  }
+  return (lo + hi) / 2;
+}
+
+function makeOutboundRoute(from, to) {
+  const t0 = closestOutboundT(from);
+  const t1 = closestOutboundT(to);
+  const p0 = bezierPoint(outboundBezier, t0);
+  const p1 = bezierPoint(outboundBezier, t1);
+  return {
+    type: 'outbound',
+    t0,
+    t1,
+    off0: { re: from.re - p0.re, im: from.im - p0.im },
+    off1: { re: to.re - p1.re, im: to.im - p1.im },
+  };
+}
+
+function outboundRoutePoint(route, u) {
+  const t = route.t0 + (route.t1 - route.t0) * u;
+  const p = bezierPoint(outboundBezier, t);
+  return {
+    re: p.re + route.off0.re + (route.off1.re - route.off0.re) * u,
+    im: p.im + route.off0.im + (route.off1.im - route.off0.im) * u,
+  };
+}
+
+function outboundRouteDirection(route, u) {
+  const a = outboundRoutePoint(route, u);
+  const b = outboundRoutePoint(route, Math.min(1, u + 0.012));
+  const d = { re: b.re - a.re, im: b.im - a.im };
+  const len = Math.hypot(d.re, d.im) || 1;
+  return { re: d.re / len, im: d.im / len };
+}
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+}
+
+function makeRootOfUnity(n) {
+  const angle = (2 * Math.PI) / n;
+  return { re: Math.cos(angle), im: Math.sin(angle) };
+}
+
+function makePowerSequence(base, n) {
+  const seq = [];
+  let p = { re: 1, im: 0 };
+  for (let k = 0; k < n; k++) {
+    p = cmul(p, base);
+    seq.push({ re: p.re, im: p.im });
+  }
+  return seq;
+}
+
+function roundComplex(c, d = 6) {
+  const f = Math.pow(10, d);
+  return { re: Math.round(c.re * f) / f, im: Math.round(c.im * f) / f };
+}
+
+function fmtCShort(c) {
+  const r = roundComplex(c, 4);
+  const re = Number(r.re.toFixed(4)), im = Number(r.im.toFixed(4));
+  return `${re}${im < 0 ? ' − ' : ' + '}${Math.abs(im)}i`;
+}
+
+// ─── Exact-value lookup table (all roots of unity used in this game) ─────────
+const EXACT_VALS = [
+  { v: { re:  1,          im:  0          }, latex: "1",                                   label: "1"           },
+  { v: { re: -1,          im:  0          }, latex: "-1",                                  label: "-1"          },
+  { v: { re:  0,          im:  1          }, latex: "i",                                   label: "i"           },
+  { v: { re:  0,          im: -1          }, latex: "-i",                                  label: "-i"          },
+  { v: { re:  0.5,        im:  0.8660254  }, latex: "\\dfrac{1+\\sqrt{3}\\,i}{2}",         label: "(1+√3i)/2"   },
+  { v: { re: -0.5,        im:  0.8660254  }, latex: "\\dfrac{-1+\\sqrt{3}\\,i}{2}",        label: "(-1+√3i)/2"  },
+  { v: { re: -0.5,        im: -0.8660254  }, latex: "\\dfrac{-1-\\sqrt{3}\\,i}{2}",        label: "(-1-√3i)/2"  },
+  { v: { re:  0.5,        im: -0.8660254  }, latex: "\\dfrac{1-\\sqrt{3}\\,i}{2}",         label: "(1-√3i)/2"   },
+  { v: { re:  0.7071068,  im:  0.7071068  }, latex: "\\dfrac{1+i}{\\sqrt{2}}",             label: "(1+i)/√2"    },
+  { v: { re: -0.7071068,  im:  0.7071068  }, latex: "\\dfrac{-1+i}{\\sqrt{2}}",            label: "(-1+i)/√2"   },
+  { v: { re: -0.7071068,  im: -0.7071068  }, latex: "\\dfrac{-1-i}{\\sqrt{2}}",            label: "(-1-i)/√2"   },
+  { v: { re:  0.7071068,  im: -0.7071068  }, latex: "\\dfrac{1-i}{\\sqrt{2}}",             label: "(1-i)/√2"    },
+  { v: { re:  0.8660254,  im:  0.5        }, latex: "\\dfrac{\\sqrt{3}+i}{2}",             label: "(√3+i)/2"    },
+  { v: { re: -0.8660254,  im:  0.5        }, latex: "\\dfrac{-\\sqrt{3}+i}{2}",            label: "(-√3+i)/2"   },
+  { v: { re: -0.8660254,  im: -0.5        }, latex: "\\dfrac{-\\sqrt{3}-i}{2}",            label: "(-√3-i)/2"   },
+  { v: { re:  0.8660254,  im: -0.5        }, latex: "\\dfrac{\\sqrt{3}-i}{2}",             label: "(√3-i)/2"    },
+];
+
+/** Returns {latex, label} for exact roots of unity; falls back to decimal label. */
+function fmtCExact(c) {
+  for (const e of EXACT_VALS) {
+    if (near(c, e.v, 0.001)) return { latex: e.latex, label: e.label };
+  }
+  const r = roundComplex(c, 4);
+  const re = Number(r.re.toFixed(4)), im = Number(r.im.toFixed(4));
+  return { latex: null, label: `${re}${im < 0 ? ' − ' : ' + '}${Math.abs(im)}i` };
+}
+
+// ─── Boss battle banner ───────────────────────────────────────────────────────
+function showBossBanner() {
+  const el = document.getElementById('boss-banner');
+  el.classList.remove('show');
+  void el.offsetWidth;          // force reflow so animation restarts
+  el.classList.add('show');
+}
+
+function startFinalBoss() {
+  isFinalBoss        = true;
+  finalPeriod        = FINAL_PERIOD;  // 주기 4 고정 (ζ₄ = i, 90° 회전)
+  finalZeta          = makeRootOfUnity(finalPeriod);
+  finalSequence      = makePowerSequence(finalZeta, finalPeriod);
+  finalSequenceIndex = 0;
+  finalBossChoices   = generateFinalBossChoices(0);
+  document.getElementById('cp-node-mode').style.display = 'none';
+  document.getElementById('cp-boss-mode').style.display = '';
+  document.getElementById('choice-panel').style.display = '';
+  updateFinalBossUI();
+}
+
+function generateFinalBossChoices(targetIdx) {
+  const correct = finalSequence[targetIdx];
+  // distractor pool: other positions in same sequence + choicePool entries
+  const distractors = [];
+  finalSequence.forEach((v, i) => {
+    if (i !== targetIdx) distractors.push({ ...fmtCExact(v), value: v });
+  });
+  choicePool.forEach(c => {
+    if (!near(c.value, correct, 0.001)) distractors.push(c);
+  });
+  // deduplicate distractors (by near check)
+  const unique = [];
+  distractors.forEach(d => {
+    if (!unique.some(u => near(u.value, d.value, 0.001))) unique.push(d);
+  });
+  const shuffle = arr => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const correctFmt = fmtCExact(correct);
+  const picked = [{ ...correctFmt, value: correct }]
+    .concat(shuffle(unique).slice(0, 4));
+  return shuffle(picked);
+}
+
+function updateFinalBossUI() {
+  document.getElementById('cp-boss-lock').textContent =
+    `LOCK ${finalSequenceIndex}/${finalPeriod}`;
+  const zetaAngleDeg = Math.round(360 / finalPeriod);
+  document.getElementById('cp-boss-zeta').textContent =
+    `ζ${finalPeriod} = cos(${zetaAngleDeg}°) + i·sin(${zetaAngleDeg}°)`;
+  const targetPow = finalSequenceIndex + 1;
+  const targetAngleDeg = Math.round(zetaAngleDeg * targetPow);
+  document.getElementById('cp-boss-target').innerHTML = '';
+  document.getElementById('cp-boss-title').textContent =
+    `ζ${finalPeriod} SEQUENCE  (n = ${finalPeriod})`;
+  document.getElementById('boss-angle-badge').textContent =
+    `${targetAngleDeg % 360}°`;
+
+  // Lock progress dots
+  const dotsEl = document.getElementById('boss-lock-dots');
+  dotsEl.innerHTML = '';
+  for (let k = 0; k < finalPeriod; k++) {
+    const d = document.createElement('div');
+    d.className = 'bld' +
+      (k < finalSequenceIndex ? ' locked' :
+       k === finalSequenceIndex ? ' target-dot' : '');
+    dotsEl.appendChild(d);
+  }
+
+  const container = document.getElementById('cp-boss-choices');
+  container.innerHTML = '';
+  finalBossChoices.forEach((c, idx) => {
+    const btn = document.createElement('button');
+    btn.className  = 'cp-btn';
+    btn.innerHTML  = renderKatex(c.latex || c.label);
+    btn.dataset.idx = idx;
+    btn.addEventListener('click', () => handleFinalBossChoice(idx));
+    container.appendChild(btn);
+  });
+  document.getElementById('cp-boss-meta').textContent     = '선택한 값: —';
+  document.getElementById('cp-boss-feedback').textContent = '';
+  document.getElementById('cp-boss-feedback').className   = 'cp-feedback';
+}
+
+function handleFinalBossChoice(idx) {
+  if (uiPhase !== 'playing') return;
+  const chosen  = finalBossChoices[idx];
+  const target  = finalSequence[finalSequenceIndex];
+
+  document.querySelectorAll('#cp-boss-choices .cp-btn')
+    .forEach((b, i) => b.classList.toggle('selected', i === idx));
+  document.getElementById('cp-boss-meta').innerHTML =
+    `선택한 값: ` + (chosen.latex ? renderKatex(chosen.latex) : chosen.label);
+
+  const fbEl = document.getElementById('cp-boss-feedback');
+
+  if (near(chosen.value, target, 0.001)) {
+    finalSequenceIndex++;
+    document.getElementById('cp-boss-lock').textContent =
+      `LOCK ${finalSequenceIndex}/${finalPeriod}`;
+    if (finalSequenceIndex === finalPeriod) {
+      // 주기 완성 — 귀환 궤도 표시 후 성공 모달로 전환
+      fbEl.textContent = `✓ ζ${finalPeriod}^${finalPeriod} = 1 확인 — 주기 완성! MISSION COMPLETE`;
+      fbEl.className   = 'cp-feedback ok';
+      pushLog(`Final cycle complete: ζ${finalPeriod}^${finalPeriod} = 1`);
+      setTimeout(() => {
+        uiPhase = 'win';
+        state.phase = 'win';
+        document.getElementById('choice-panel').style.display = 'none';
+        startLunarDepartureCutscene();
+      }, 900);
+    } else {
+      fbEl.textContent =
+        `✓ ζ${finalPeriod}^${finalSequenceIndex} 확인 — LOCK ${finalSequenceIndex}/${finalPeriod}`;
+      fbEl.className = 'cp-feedback ok';
+      pushLog(`Boss lock ${finalSequenceIndex}/${finalPeriod} confirmed.`);
+      finalBossChoices = generateFinalBossChoices(finalSequenceIndex);
+      setTimeout(updateFinalBossUI, 700);
+    }
+  } else {
+    finalSequenceIndex = 0;
+    fbEl.textContent =
+      '순서 오류: ζₙ의 순환 구조가 초기화되었습니다.';
+    fbEl.className = 'cp-feedback warn';
+    finalBossChoices = generateFinalBossChoices(0);
+    setTimeout(updateFinalBossUI, 900);
+  }
+}
+
+// ─── Game constants ──────────────────────────────────────────────────────────
+const TARGET     = { re: 8.5, im: 8.0 };
+const WIN_RADIUS = 0.7;
+const OBS_RADIUS = 0.65;
+
+const OBSTACLES = [
+  { re:  0, im:  6 },
+  { re:  2, im:  3 },
+  { re: -2, im:  9 },
+  { re:  3, im:  7 },
+  { re: -3, im:  4 },
+  { re:  1, im: 10 },
+];
+
+const OBS_SHAPES = OBSTACLES.map((_, idx) => {
+  const n = 7 + (idx % 3);
+  return Array.from({ length: n }, (_, i) => {
+    const ang = (i / n) * Math.PI * 2 + ((idx * 7 + i * 13) % 17) * 0.022;
+    const rad = 0.74 + ((idx * 11 + i * 17) % 23) * 0.013;
+    return { ang, rad };
+  });
+});
+let obsRot = OBSTACLES.map(() => 0);
+
+const STARS = Array.from({ length: 260 }, (_, i) => ({
+  nx: Math.sin(i * 2.3999) * 0.5 + 0.5,
+  ny: Math.cos(i * 1.6180) * 0.5 + 0.5,
+  r:  0.35 + (i % 5) * 0.2,
+  a:  0.22 + (i % 7) * 0.09,
+  d:  i < 90 ? 0.003 : 0.011,
+}));
+
+// ─── State ───────────────────────────────────────────────────────────────────
+let state;
+let uiPhase = 'start'; // 'start' | 'launch' | 'playing' | 'win' | 'lose'
+let cam = { re: -2.0, im: 2.0 };
+
+// ─── Launch scene state ───────────────────────────────────────────────────────
+let launchPeriod       = 6;     // required order for the ignition code
+let launchChoices      = [];    // 5 choice entries shown in launch panel
+let launchLiftoff      = false; // true once correct code is chosen
+let launchLiftT        = 0;     // liftoff animation timer (seconds)
+const LAUNCH_LIFT_DUR  = 2.0;   // how long the liftoff animation lasts (s)
+let launchSelectedIdx  = -1;    // which choice button is highlighted (-1 = none)
+let launchAnimDots     = 0;     // how many orbit-power dots have appeared (0–period)
+let launchDotTimer     = 0;     // timer driving the dot-reveal animation
+let launchTransitioning = false; // true while fade-out/in is in progress (prevents re-trigger)
+let cameraPan = { x: 0, y: 0 };
+let missionCompleteShown = false;
+let burnArmed = false;
+let pendingBurn = null;
+const lunarDeparture = {
+  active: false,
+  t: 0,
+  duration: 5.2,
+};
+
+const EARTH_TEXTURE_URL = 'https://upload.wikimedia.org/wikipedia/commons/6/67/Korea_Blue_Marble.png';
+const MOON_TEXTURE_URL = 'https://upload.wikimedia.org/wikipedia/commons/e/e1/FullMoon2010.jpg';
+const cutsceneImages = {
+  earth: new Image(),
+  moon: new Image(),
+};
+cutsceneImages.earth.crossOrigin = 'anonymous';
+cutsceneImages.moon.crossOrigin = 'anonymous';
+cutsceneImages.earth.src = EARTH_TEXTURE_URL;
+cutsceneImages.moon.src = MOON_TEXTURE_URL;
+
+function imageReady(img) {
+  return img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0;
+}
+
+function drawImageCover(ctx, img, x, y, w, h, focusX = 0.5, focusY = 0.5) {
+  const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const sw = w / scale;
+  const sh = h / scale;
+  const sx = Math.max(0, Math.min(img.naturalWidth - sw, img.naturalWidth * focusX - sw / 2));
+  const sy = Math.max(0, Math.min(img.naturalHeight - sh, img.naturalHeight * focusY - sh / 2));
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+function drawSlsRocket2D(ctx, s, { flame = 0, detail = 1 } = {}) {
+  const TWO_PI = Math.PI * 2;
+  const line = Math.max(0.65, s * 0.018);
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (flame > 0.01) {
+    const flicker = 0.88 + 0.12 * Math.sin(globalTime * 38);
+    const len = s * (0.80 + flame * 1.95) * flicker;
+    const y = s * 1.02;
+    const fg = ctx.createRadialGradient(0, y + len * 0.25, 0, 0, y + len * 0.18, len * 0.95);
+    fg.addColorStop(0, `rgba(255,245,205,${0.82 * flame})`);
+    fg.addColorStop(0.32, `rgba(255,164,42,${0.68 * flame})`);
+    fg.addColorStop(0.72, `rgba(230,62,18,${0.34 * flame})`);
+    fg.addColorStop(1, 'rgba(160,30,10,0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.ellipse(0, y + len * 0.34, s * 0.58, len * 0.62, 0, 0, TWO_PI);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.19, y);
+    ctx.quadraticCurveTo(-s * 0.08, y + len * 0.30, 0, y + len * 0.72);
+    ctx.quadraticCurveTo(s * 0.08, y + len * 0.30, s * 0.19, y);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(255,248,210,${0.92 * flame})`;
+    ctx.fill();
+  }
+
+  const boosterGrad = side => {
+    const g = ctx.createLinearGradient(side * s * 0.45, 0, side * s * 0.22, 0);
+    g.addColorStop(0, '#c9cfd6');
+    g.addColorStop(0.52, '#f7f3ea');
+    g.addColorStop(1, '#9aa4af');
+    return g;
+  };
+
+  [-1, 1].forEach(side => {
+    const bx = side * s * 0.35;
+    ctx.fillStyle = boosterGrad(side);
+    ctx.beginPath();
+    ctx.roundRect(bx - s * 0.105, -s * 0.88, s * 0.21, s * 1.74, s * 0.045);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(70,78,88,0.45)';
+    ctx.lineWidth = line;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f0ece4';
+    ctx.beginPath();
+    ctx.moveTo(bx - s * 0.105, -s * 0.88);
+    ctx.lineTo(bx + s * 0.105, -s * 0.88);
+    ctx.lineTo(bx, -s * 1.13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1f252d';
+    ctx.beginPath();
+    ctx.roundRect(bx - s * 0.095, s * 0.78, s * 0.19, s * 0.20, s * 0.03);
+    ctx.fill();
+
+    ctx.fillStyle = '#bf3a18';
+    ctx.fillRect(bx - s * 0.106, s * 0.08, s * 0.212, s * 0.12);
+    ctx.fillStyle = '#222a33';
+    ctx.fillRect(bx - s * 0.106, -s * 0.58, s * 0.212, s * 0.026);
+    ctx.fillRect(bx - s * 0.106, s * 0.52, s * 0.212, s * 0.026);
+
+    if (detail > 0.55 && s > 14) {
+      ctx.save();
+      ctx.translate(bx, -s * 0.22);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = 'rgba(200,42,24,0.88)';
+      ctx.font = `bold ${Math.max(6, s * 0.12)}px Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('USA', 0, side * s * 0.012);
+      ctx.restore();
+
+      ctx.fillStyle = '#244d8f';
+      ctx.fillRect(bx - s * 0.055, s * 0.30, s * 0.045, s * 0.030);
+      ctx.fillStyle = '#d72d1e';
+      for (let k = 0; k < 3; k++) {
+        ctx.fillRect(bx - s * 0.010, s * (0.302 + k * 0.010), s * 0.060, s * 0.004);
+      }
+    }
+  });
+
+  ctx.strokeStyle = 'rgba(180,190,200,0.70)';
+  ctx.lineWidth = line;
+  [-1, 1].forEach(side => {
+    ctx.beginPath();
+    ctx.moveTo(side * s * 0.18, -s * 0.48);
+    ctx.lineTo(side * s * 0.25, -s * 0.48);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(side * s * 0.19, s * 0.54);
+    ctx.lineTo(side * s * 0.25, s * 0.54);
+    ctx.stroke();
+  });
+
+  const core = ctx.createLinearGradient(-s * 0.24, 0, s * 0.24, 0);
+  core.addColorStop(0, '#b84912');
+  core.addColorStop(0.28, '#d86d18');
+  core.addColorStop(0.58, '#f0a53a');
+  core.addColorStop(1, '#8f3610');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.roundRect(-s * 0.22, -s * 0.72, s * 0.44, s * 1.60, s * 0.055);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(80,38,18,0.48)';
+  ctx.lineWidth = line;
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,235,190,0.48)';
+  ctx.fillRect(-s * 0.18, -s * 0.62, s * 0.045, s * 1.36);
+  ctx.fillStyle = '#f4f2ea';
+  ctx.fillRect(-s * 0.22, -s * 0.72, s * 0.44, s * 0.18);
+  ctx.fillRect(-s * 0.22, s * 0.73, s * 0.44, s * 0.17);
+
+  ctx.fillStyle = '#202832';
+  ctx.beginPath();
+  ctx.roundRect(-s * 0.20, s * 0.84, s * 0.40, s * 0.20, s * 0.035);
+  ctx.fill();
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath();
+    ctx.ellipse(i * s * 0.10, s * 1.02, s * 0.065, s * 0.050, 0, 0, TWO_PI);
+    ctx.fillStyle = '#10161d';
+    ctx.fill();
+  }
+
+  ctx.fillStyle = '#f3f1eb';
+  ctx.beginPath();
+  ctx.roundRect(-s * 0.155, -s * 1.18, s * 0.31, s * 0.48, s * 0.045);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(92,100,110,0.42)';
+  ctx.stroke();
+  ctx.fillStyle = '#1f252c';
+  ctx.fillRect(-s * 0.155, -s * 1.02, s * 0.31, s * 0.045);
+  ctx.fillStyle = '#d4d9de';
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.145, -s * 1.18);
+  ctx.lineTo(s * 0.145, -s * 1.18);
+  ctx.lineTo(s * 0.070, -s * 1.42);
+  ctx.lineTo(-s * 0.070, -s * 1.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#2b3139';
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.060, -s * 1.42);
+  ctx.lineTo(s * 0.060, -s * 1.42);
+  ctx.lineTo(s * 0.020, -s * 1.68);
+  ctx.lineTo(-s * 0.020, -s * 1.68);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillRect(-s * 0.010, -s * 1.68, s * 0.020, s * 0.31);
+
+  if (detail > 0.45 && s > 12) {
+    ctx.save();
+    ctx.translate(-s * 0.03, -s * 0.05);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = 'rgba(180,35,24,0.82)';
+    ctx.font = `bold ${Math.max(6, s * 0.11)}px Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('NASA', 0, 0);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+// ─── Modal helpers ────────────────────────────────────────────────────────────
+function showModal(id) {
+  document.getElementById(id).classList.add('visible');
+}
+function hideModal(id) {
+  document.getElementById(id).classList.remove('visible');
+}
+function hideAllModals() {
+  document.querySelectorAll('.modal-wrap').forEach(el => el.classList.remove('visible'));
+}
+
+// ─── Fade transition helper ───────────────────────────────────────────────────
+// Fades screen to black (0.52s), runs onMidpoint(), then fades back in (0.52s).
+function doFadeTransition(onMidpoint) {
+  const el = document.getElementById('fade-overlay');
+  // Fade to black
+  el.classList.remove('fade-out');
+  el.classList.add('fade-in');
+  setTimeout(() => {
+    onMidpoint();
+    // Fade back in
+    el.classList.remove('fade-in');
+    el.classList.add('fade-out');
+  }, 560);   // slightly longer than the 0.52s transition so it's fully black first
+}
+
+function resetState() {
+  document.querySelectorAll('.float-eq').forEach(el => el.remove());
+  document.body.classList.remove('cutscene-active');
+  hideAllModals();
+  state = {
+    z:          { re: -6, im: 0 },
+    psi:        { re: 0, im: 1 },
+    advances:   0,
+    rotations:  0,
+    log:        [],
+    phase:      'play',
+    thrustTime: 0,
+    path:       [{ re: -6, im: 0 }],
+  };
+  cam = { re: -2.0, im: 2.0 };
+  currentNodeIndex   = 0;
+  clearedNodes       = [];
+  currentChoices     = generateChoices(nodes[0].period);
+  lastSelectedLabel  = '';
+  lastComputedOrder  = null;
+  nodeFeedback       = '';
+  isFinalBoss        = false;
+  finalSequenceIndex = 0;
+  cameraPan          = { x: 0, y: 0 };
+  shipTravel.active  = false;
+  shipTravel.onDone  = null;
+  shipTravel.route   = null;
+  shipTrailPts       = [];
+  burnArmed          = false;
+  pendingBurn        = null;
+  document.getElementById('cp-node-mode').style.display = '';
+  document.getElementById('cp-boss-mode').style.display = 'none';
+  const panel = document.getElementById('choice-panel');
+  if (panel) panel.style.display = '';
+  document.getElementById('launch-panel').style.display = 'none';
+  launchLiftoff       = false;
+  launchLiftT         = 0;
+  launchTransitioning = false;
+  returnTravel.active = false;
+  returnTravel.t      = 0;
+  missionCompleteShown = false;
+  lunarDeparture.active = false;
+  lunarDeparture.t = 0;
+  updateChoiceUI();
+  uiPhase = 'playing';
+}
+
+// Initial load: show start modal
+resetState();
+uiPhase = 'start';
+showModal('modal-start');
+updateChoiceUI();
+
+function pushLog(msg) {
+  state.log.unshift(msg);
+  if (state.log.length > 4) state.log.pop();
+}
+
+function showWinSummary() {
+  uiPhase = 'win';
+  state.phase = 'win';
+  document.getElementById('win-adv').textContent = `${clearedNodes.length}/${REGULAR_NODE_COUNT}`;
+  document.getElementById('win-rot').textContent = `${finalSequenceIndex}/${finalPeriod || FINAL_PERIOD}`;
+  document.getElementById('win-psi').innerHTML = fmtCKatex(state.psi);
+  document.getElementById('win-z').innerHTML = fmtCKatex(state.z);
+  showModal('modal-win');
+}
+
+function startReturnTravel() {
+  document.body.classList.remove('cutscene-active');
+  returnTravel.active = true;
+  returnTravel.t = 0;
+  state.z   = { re: returnBezier.p0.re, im: returnBezier.p0.im };
+  const d   = { re: returnBezier.p1.re - returnBezier.p0.re,
+                im: returnBezier.p1.im - returnBezier.p0.im };
+  const dl  = Math.hypot(d.re, d.im) || 1;
+  state.psi = { re: d.re / dl, im: d.im / dl };
+  pushLog('Earth return burn initiated.');
+}
+
+function startLunarDepartureCutscene() {
+  document.body.classList.add('cutscene-active');
+  lunarDeparture.active = true;
+  lunarDeparture.t = 0;
+  returnTravel.active = false;
+  state.z = { re: returnBezier.p0.re, im: returnBezier.p0.im };
+  const d = { re: EARTH_POS.re - returnBezier.p0.re,
+              im: EARTH_POS.im - returnBezier.p0.im };
+  const dl = Math.hypot(d.re, d.im) || 1;
+  state.psi = { re: d.re / dl, im: d.im / dl };
+  pushLog('Earthrise departure sequence.');
+}
+
+function updateBurnButton() {
+  const btn = document.getElementById('btn-node-burn');
+  if (!btn) return;
+  btn.disabled = !burnArmed;
+  btn.textContent = burnArmed ? 'EXECUTE BURN' : 'BURN LOCKED';
+  btn.classList.toggle('ready', burnArmed);
+}
+// ── KaTeX helpers ────────────────────────────────────────────────────────────
+function renderKatex(latex) {
+  try {
+    return katex.renderToString(latex, { throwOnError: false, displayMode: false });
+  } catch(e) { return latex; }
+}
+
+function fmtC(c) {
+  const re = Number(c.re.toFixed(2)), im = Number(c.im.toFixed(2));
+  return `${re}${im < 0 ? ' - ' : ' + '}${Math.abs(im)}i`;
+}
+
+function fmtCKatex(c) {
+  const re = Number(c.re.toFixed(2)), im = Number(c.im.toFixed(2));
+  const imAbs = Math.abs(im);
+  let latex;
+  if (im === 0)      latex = `${re}`;
+  else if (re === 0) latex = `${im < 0 ? '-' : ''}${imAbs === 1 ? '' : imAbs}i`;
+  else               latex = `${re}${im < 0 ? '-' : '+'}${imAbs}i`;
+  return renderKatex(latex);
+}
+
+// Initialise static KaTeX labels (runs once after page load)
+function initKatexLabels() {
+  document.getElementById('lbl-psi').innerHTML  = renderKatex('\\psi\\ =\\ ');
+  document.getElementById('lbl-z').innerHTML    = renderKatex('z\\ =\\ ');
+  document.getElementById('lbl-dist').innerHTML = renderKatex('|{\\Delta z}|\\ =\\ ');
+  document.getElementById('sv-psi').innerHTML   = renderKatex('0+1i');
+  document.getElementById('sv-z').innerHTML     = renderKatex('-6+0i');
+}
+
+// ─── Choice system ───────────────────────────────────────────────────────────
+function getCorrectChoicesForPeriod(n) {
+  return choicePool.filter(c => complexOrder(c.value) === n);
+}
+
+function generateChoices(n) {
+  const correct = getCorrectChoicesForPeriod(n);
+  const wrong   = choicePool.filter(c => complexOrder(c.value) !== n);
+
+  // shuffle helper
+  const shuffle = arr => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+
+  const picked = shuffle(correct).slice(0, 1)
+    .concat(shuffle(wrong).slice(0, 4));
+  return shuffle(picked);
+}
+
+function updateChoiceUI() {
+  if (currentNodeIndex >= nodes.length - 1) {
+    // All regular nodes cleared; show L2 placeholder
+    document.getElementById('choice-panel').style.display = 'none';
+    return;
+  }
+
+  burnArmed = false;
+  pendingBurn = null;
+
+  const node = nodes[currentNodeIndex];
+  document.getElementById('cp-progress').textContent =
+    `NODE ${currentNodeIndex + 1} / ${REGULAR_NODE_COUNT}`;
+  document.getElementById('cp-node-name').textContent = node.name;
+  document.getElementById('cp-period').textContent =
+    `Required period  n = ${node.period}`;
+
+  const container = document.getElementById('cp-choices');
+  container.innerHTML = '';
+  currentChoices.forEach((c, idx) => {
+    const btn = document.createElement('button');
+    btn.className  = 'cp-btn';
+    btn.innerHTML  = renderKatex(c.latex || c.label);
+    btn.dataset.idx = idx;
+    btn.addEventListener('click', () => handleChoice(idx));
+    container.appendChild(btn);
+  });
+
+  document.getElementById('cp-meta').innerHTML = renderKatex('\\omega = {-}\\!\\!\\!-\\quad\\mathrm{ord}(\\omega) = {-}\\!\\!\\!-');
+  document.getElementById('cp-feedback').textContent = '';
+  document.getElementById('cp-feedback').className   = 'cp-feedback';
+  updateBurnButton();
+}
+
+function handleChoice(idx) {
+  if (uiPhase !== 'playing' || shipTravel.active) return;
+  const node   = nodes[currentNodeIndex];
+  const chosen = currentChoices[idx];
+  const ord    = complexOrder(chosen.value);
+
+  lastSelectedLabel = chosen.label;
+  lastComputedOrder = ord;
+
+  document.querySelectorAll('#cp-choices .cp-btn').forEach((b, i) => {
+    b.classList.toggle('selected', i === idx);
+  });
+  document.getElementById('cp-meta').innerHTML =
+    renderKatex(`\\omega = ${chosen.latex || chosen.label}\\quad\\mathrm{ord}(\\omega) = ${ord !== null ? ord : '\\infty'}`);
+
+  const fbEl = document.getElementById('cp-feedback');
+  if (ord === node.period) {
+    fbEl.textContent = `✓ CORRECT — order(${chosen.label}) = ${ord}. Burn vector locked.`;
+    fbEl.className   = 'cp-feedback ok';
+
+    const destPos = { re: node.position.re, im: node.position.im };
+    const nextIdx = currentNodeIndex + 1;
+
+    // Lock the guided burn vector onto the red outbound trajectory.
+    const route = makeOutboundRoute({ re: state.z.re, im: state.z.im }, destPos);
+    state.psi = outboundRouteDirection(route, 0);
+    burnArmed = true;
+    pendingBurn = {
+      nodeIndex: currentNodeIndex,
+      nextIdx,
+      nodeName: node.name,
+      choiceLabel: chosen.label,
+      order: ord,
+      from: { re: state.z.re, im: state.z.im },
+      to: destPos,
+      route,
+    };
+    updateBurnButton();
+    pushLog(`${node.name} solution locked: ord(${chosen.label}) = ${ord}`);
+  } else {
+    burnArmed = false;
+    pendingBurn = null;
+    updateBurnButton();
+    fbEl.textContent = `✗ WRONG — order(${chosen.label}) = ${ord !== null ? ord : '∞'}. Need n = ${node.period}.`;
+    fbEl.className   = 'cp-feedback warn';
+  }
+}
+
+function executeNodeBurn() {
+  if (uiPhase !== 'playing' || shipTravel.active || !burnArmed || !pendingBurn) return;
+
+  const burn = pendingBurn;
+  burnArmed = false;
+  pendingBurn = null;
+  updateBurnButton();
+  document.getElementById('cp-feedback').textContent =
+    `BURN EXECUTED — ${burn.nodeName} approach trajectory engaged.`;
+
+  if (!clearedNodes.includes(burn.nodeIndex)) {
+    clearedNodes.push(burn.nodeIndex);
+  }
+  pushLog(`${burn.nodeName} burn executed.`);
+
+  shipTrailPts = [];
+  shipTravel.active   = true;
+  shipTravel.from     = { re: state.z.re, im: state.z.im };
+  shipTravel.to       = { re: burn.to.re, im: burn.to.im };
+  shipTravel.t        = 0;
+  shipTravel.duration = 1.8;
+  shipTravel.route    = burn.route || makeOutboundRoute(shipTravel.from, shipTravel.to);
+  shipTravel.onDone   = () => {
+    currentNodeIndex = burn.nextIdx;
+    if (burn.nextIdx < nodes.length - 1) {
+      currentChoices = generateChoices(nodes[burn.nextIdx].period);
+      setTimeout(updateChoiceUI, 350);
+    } else {
+      startL2Approach();
+    }
+  };
+}
+
+function startL2Approach() {
+  const l2Node = nodes.find(node => node.finalBoss);
+  if (!l2Node) return;
+
+  currentNodeIndex = nodes.indexOf(l2Node);
+  burnArmed = false;
+  pendingBurn = null;
+  updateBurnButton();
+
+  document.getElementById('cp-node-name').textContent = 'LAGRANGE POINT L2';
+  document.getElementById('cp-period').textContent = 'Final approach vector';
+  document.getElementById('cp-choices').innerHTML = '';
+  document.getElementById('cp-meta').innerHTML = renderKatex('z\\rightarrow L2');
+  document.getElementById('cp-feedback').textContent =
+    'NODE 06 clear — executing final approach to L2.';
+  document.getElementById('cp-feedback').className = 'cp-feedback ok';
+  document.getElementById('cp-feedback').textContent =
+    'PPE ARRAY clear - executing final approach to L2.';
+  pushLog('Final approach: NODE 06 → L2.');
+
+  const destPos = { re: l2Node.position.re, im: l2Node.position.im };
+  const dx = destPos.re - state.z.re, dy = destPos.im - state.z.im;
+  const dlen = Math.sqrt(dx*dx + dy*dy) || 1;
+  state.psi = { re: dx / dlen, im: dy / dlen };
+
+  shipTrailPts = [];
+  shipTravel.active   = true;
+  shipTravel.from     = { re: state.z.re, im: state.z.im };
+  shipTravel.to       = { re: destPos.re, im: destPos.im };
+  shipTravel.t        = 0;
+  shipTravel.duration = 1.55;
+  shipTravel.route    = makeOutboundRoute(shipTravel.from, shipTravel.to);
+  shipTravel.onDone   = () => {
+    pushLog('L2 approach complete.');
+    document.getElementById('cp-feedback').textContent =
+      'LAGRANGE POINT L2 reached — FINAL CYCLE LOCK initiated.';
+    showBossBanner();
+    setTimeout(startFinalBoss, 550);
+  };
+}
+
+// ─── Modal buttons ────────────────────────────────────────────────────────────
+document.getElementById('btn-start').addEventListener('click', () => {
+  startLaunchPhase();
+});
+document.getElementById('btn-node-burn').addEventListener('click', executeNodeBurn);
+document.getElementById('btn-replay').addEventListener('click', resetState);
+document.getElementById('btn-retry').addEventListener('click',  resetState);
+
+// ─── Launch scene functions ───────────────────────────────────────────────────
+function startLaunchPhase() {
+  hideModal('modal-start');
+  uiPhase = 'launch';
+
+  // Fixed challenge: 60° rotation = period 6
+  launchPeriod      = 6;
+  launchChoices     = generateChoices(6);
+  launchLiftoff       = false;
+  launchLiftT         = 0;
+  launchSelectedIdx   = -1;
+  launchAnimDots      = 0;
+  launchDotTimer      = 0;
+  launchTransitioning = false;
+
+  // Hide gameplay UI, show launch panel
+  document.getElementById('choice-panel').style.display = 'none';
+  document.getElementById('launch-panel').style.display = 'flex';
+  updateLaunchUI();
+}
+
+function updateLaunchUI() {
+  const descEl = document.getElementById('lp-desc');
+  descEl.innerHTML =
+    `<strong>60° 회전</strong> — 6번 곱하면 원래 위치로 돌아오는 복소수를 찾으세요.<br>` +
+    `위수(order)가 <strong>n = 6</strong> 인 복소수를 선택하면 발사 시퀀스가 개시됩니다.`;
+
+  const container = document.getElementById('lp-choices');
+  container.innerHTML = '';
+  launchChoices.forEach((c, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'cp-btn';
+    btn.innerHTML = renderKatex(c.latex || c.label);
+    btn.dataset.idx = idx;
+    btn.addEventListener('click', () => handleLaunchChoice(idx));
+    container.appendChild(btn);
+  });
+
+  document.getElementById('lp-feedback').textContent = '';
+  document.getElementById('lp-feedback').className   = 'lp-feedback';
+}
+
+function handleLaunchChoice(idx) {
+  if (uiPhase !== 'launch' || launchLiftoff) return;
+  const chosen = launchChoices[idx];
+  const ord    = complexOrder(chosen.value);
+
+  // Track selection for complex-plane visualization
+  launchSelectedIdx = idx;
+
+  document.querySelectorAll('#lp-choices .cp-btn')
+    .forEach((b, i) => b.classList.toggle('selected', i === idx));
+
+  const fbEl = document.getElementById('lp-feedback');
+
+  if (ord === launchPeriod) {
+    fbEl.textContent = `✓ 점화 코드 확인 — ord(${chosen.label}) = ${ord}. 발사 시퀀스 개시!`;
+    fbEl.className   = 'lp-feedback ok';
+    pushLog(`Launch code accepted: ord(${chosen.label}) = ${ord}`);
+    launchLiftoff    = true;
+    launchLiftT      = 0;
+    launchAnimDots   = 0;   // dots will animate one-by-one
+    launchDotTimer   = 0;
+  } else {
+    fbEl.textContent =
+      `✗ 오류 — ord(${chosen.label}) = ${ord !== null ? ord : '∞'}. ` +
+      `n = ${launchPeriod} 인 값을 선택하세요.`;
+    fbEl.className = 'lp-feedback warn';
+  }
+}
+
+// ─── Floating formula ─────────────────────────────────────────────────────────
+function spawnFormula(text) {
+  const existing = document.querySelectorAll('.float-eq');
+  if (existing.length >= 3) existing[0].remove();
+  const p  = toScreen(state.z);
+  const el = document.createElement('div');
+  el.className   = 'float-eq';
+  el.textContent = text;
+  el.style.left  = Math.min(p.x + 26, window.innerWidth  - 280) + 'px';
+  el.style.top   = Math.max(p.y - 18, 80) + 'px';
+  document.body.appendChild(el);
+  el.addEventListener('animationend', () => el.remove(), { once: true });
+}
+
+// ─── Game actions (keyboard movement disabled — choice-only progression) ──────
+function actionW() { /* disabled */ }
+function actionA() { /* disabled */ }
+function actionD() { /* disabled */ }
+function actionS() { /* disabled */ }
+
+// ─── Win / lose condition (obstacle collision removed — choice-only) ─────────
+function checkConditions() { /* no-op: win/lose now driven by choice system */ }
+
+// ─── Keyboard input (movement disabled — modal confirm keys only) ────────────
+function isBossShortcutEvent(e) {
+  const key = e.key || '';
+  return e.code === 'KeyL' || e.keyCode === 76 || e.which === 76 ||
+    key === 'l' || key === 'L' || key === 'ㅣ';
+}
+
+function activateBossShortcut() {
+  hideAllModals();
+  document.body.classList.remove('cutscene-active');
+  document.getElementById('launch-panel').style.display = 'none';
+  document.getElementById('choice-panel').style.display = 'none';
+  document.getElementById('cp-node-mode').style.display = 'none';
+  document.getElementById('cp-boss-mode').style.display = 'none';
+
+  const l2Node = nodes.find(node => node.finalBoss);
+  const l2Idx = nodes.indexOf(l2Node);
+  const start = {
+    re: Number.isFinite(state.z?.re) ? state.z.re : EARTH_POS.re,
+    im: Number.isFinite(state.z?.im) ? state.z.im : EARTH_POS.im,
+  };
+  const dest = { re: l2Node.position.re, im: l2Node.position.im };
+  const dx = dest.re - start.re, dy = dest.im - start.im;
+  const dlen = Math.hypot(dx, dy) || 1;
+
+  clearedNodes = nodes.map((node, i) => node.finalBoss ? null : i).filter(i => i !== null);
+  currentNodeIndex = l2Idx;
+  state.z = { re: start.re, im: start.im };
+  state.psi = { re: dx / dlen, im: dy / dlen };
+  state.path = [{ re: start.re, im: start.im }, { re: dest.re, im: dest.im }];
+  state.thrustTime = 0.35;
+  state.phase = 'play';
+  uiPhase = 'playing';
+  isFinalBoss = false;
+  finalSequenceIndex = 0;
+  launchLiftoff = false;
+  launchLiftT = 0;
+  launchTransitioning = false;
+  launchSelectedIdx = -1;
+  launchAnimDots = 0;
+  launchDotTimer = 0;
+  cameraPan = { x: 0, y: 0 };
+  shipTrailPts = [];
+  shipTravel.active = true;
+  shipTravel.from = { re: start.re, im: start.im };
+  shipTravel.to = { re: dest.re, im: dest.im };
+  shipTravel.t = 0;
+  shipTravel.duration = Math.max(0.75, Math.min(2.4, dlen * 0.23));
+  shipTravel.route = makeOutboundRoute(shipTravel.from, shipTravel.to);
+  returnTravel.active = false;
+  returnTravel.t = 0;
+  missionCompleteShown = false;
+  lunarDeparture.active = false;
+  lunarDeparture.t = 0;
+  burnArmed = false;
+  pendingBurn = null;
+  updateBurnButton();
+  pushLog('Shortcut autopilot: direct transfer to L2.');
+
+  shipTravel.onDone = () => {
+    state.z = { re: dest.re, im: dest.im };
+    state.thrustTime = 0;
+    pushLog('L2 shortcut transfer complete.');
+    showBossBanner();
+    setTimeout(startFinalBoss, 250);
+  };
+}
+
+function handleKey(e) {
+  if (isBossShortcutEvent(e)) {
+    e.preventDefault();
+    e.stopPropagation?.();
+    e.stopImmediatePropagation?.();
+    if (!e.repeat) activateBossShortcut();
+    return;
+  }
+
+  if (uiPhase === 'start') {
+    if (e.key === 'Enter' || e.key === ' ') {
+      startLaunchPhase();
+      e.preventDefault();
+    }
+    return;
+  }
+  if (uiPhase === 'launch') {
+    return; // launch phase uses click buttons only
+  }
+  if (uiPhase === 'win' || uiPhase === 'lose') {
+    if (e.key === 'r' || e.key === 'R' || e.key === 'Enter') {
+      resetState();
+      e.preventDefault();
+    }
+    return;
+  }
+  // WASD / arrow movement intentionally removed
+}
+window.addEventListener('keydown', handleKey, true);
+document.body.tabIndex = -1;
+document.body.focus?.({ preventScroll: true });
+window.addEventListener('pointerdown', () => {
+  document.body.focus?.({ preventScroll: true });
+}, true);
+
+// ─── D-Pad input ──────────────────────────────────────────────────────────────
+function bindDpad(id, action) {
+  const btn = document.getElementById(id);
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (uiPhase !== 'playing') return;
+    btn.classList.add('pressed');
+    action();
+  });
+  btn.addEventListener('pointerup',    () => btn.classList.remove('pressed'));
+  btn.addEventListener('pointerleave', () => btn.classList.remove('pressed'));
+}
+bindDpad('btn-w', actionW);
+bindDpad('btn-a', actionA);
+bindDpad('btn-s', actionS);
+bindDpad('btn-d', actionD);
+
+// ─── Canvas setup ─────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const GRID_UNITS = 16;
+let PX, OX, OY;
+let lastTime = 0, globalTime = 0;
+let _panning = false, _panPrevX = 0, _panPrevY = 0;
+
+function resize() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+  // Scale so the full path (Earth re≈-6 to L2 re≈9, im 0→8.7) fits on screen.
+  // Zoomed out 15% from original so both endpoints are comfortably visible.
+  PX = Math.min(canvas.width / 23, canvas.height / 11.5);
+  // Shift origin left (36%) and down (76%) so the upper-right area (Moon/L2)
+  // gets more screen real-estate without clipping Earth on the left.
+  OX = canvas.width  * 0.36;
+  OY = canvas.height * 0.76;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function toScreen(c) {
+  return {
+    x: OX + (c.re - cam.re) * PX + cameraPan.x,
+    y: OY - (c.im - cam.im) * PX + cameraPan.y,
+  };
+}
+
+// ─── Right-click drag to pan the view ────────────────────────────────────────
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('mousedown', e => {
+  if (e.button !== 2) return;
+  _panning = true; _panPrevX = e.clientX; _panPrevY = e.clientY;
+});
+window.addEventListener('mousemove', e => {
+  if (!_panning) return;
+  cameraPan.x += e.clientX - _panPrevX;
+  cameraPan.y += e.clientY - _panPrevY;
+  _panPrevX = e.clientX; _panPrevY = e.clientY;
+});
+window.addEventListener('mouseup', e => { if (e.button === 2) _panning = false; });
+canvas.addEventListener('mouseleave', () => { _panning = false; });
+
+// ─── Draw: stars with parallax ────────────────────────────────────────────────
+function drawStars() {
+  for (const s of STARS) {
+    const px = ((s.nx - cam.re * s.d) % 1 + 1) % 1 * canvas.width;
+    const py = ((s.ny + cam.im * s.d) % 1 + 1) % 1 * canvas.height;
+    ctx.beginPath();
+    ctx.arc(px, py, s.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(200,220,255,${s.a})`;
+    ctx.fill();
+  }
+}
+
+// ─── Draw: phosphor grid ──────────────────────────────────────────────────────
+function drawGrid() {
+  const minRe = Math.floor(cam.re - OX / PX) - 1;
+  const maxRe = Math.ceil( cam.re + OX / PX) + 1;
+  const minIm = Math.floor(cam.im - OY / PX) - 1;
+  const maxIm = Math.ceil( cam.im + OY / PX) + 1;
+  const ax = OX - cam.re * PX;
+  const ay = OY + cam.im * PX;
+
+  ctx.strokeStyle = 'rgba(90,245,216,0.018)';
+  ctx.lineWidth = 1;
+  for (let r = minRe; r <= maxRe; r++) {
+    const x = OX + (r - cam.re) * PX;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+  }
+  for (let i = minIm; i <= maxIm; i++) {
+    const y = OY - (i - cam.im) * PX;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(90,245,216,0.09)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(canvas.width, ay); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ax, 0); ctx.lineTo(ax, canvas.height); ctx.stroke();
+}
+
+// ─── Draw: Outbound flight path 2.5D ─────────────────────────────────────────
+function drawOutboundFlightPath3D() {
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  // anchor: launch origin placed at re=-6 (left side of the wide landscape)
+  const ep = toScreen({ re: -6, im: 0 });
+
+  // ── vignette ──────────────────────────────────────────────────────────────
+  const vg = ctx.createRadialGradient(
+    canvas.width * 0.5, canvas.height * 0.5, canvas.height * 0.28,
+    canvas.width * 0.5, canvas.height * 0.5, canvas.height * 0.82
+  );
+  vg.addColorStop(0, 'rgba(8,12,24,0)');
+  vg.addColorStop(1, 'rgba(8,12,24,0.72)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // ── helper: draw a stroke with outer glow then bright core ────────────────
+  function glowStroke(outerColor, outerBlur, outerW, coreColor, coreW) {
+    ctx.shadowColor = outerColor; ctx.shadowBlur = outerBlur;
+    ctx.strokeStyle = outerColor; ctx.lineWidth   = outerW;
+    ctx.stroke();
+    ctx.shadowBlur  = outerBlur * 0.4;
+    ctx.strokeStyle = coreColor; ctx.lineWidth   = coreW;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  // ── 1 compact launch orbit loop at the left departure area ──────────────
+  const loops = [
+    { rx: PX * 1.50, ry: PX * 0.44, tiltDeg: -8, offX: PX * 0.10, alpha: 0.20 },
+  ];
+
+  loops.forEach(({ rx, ry, tiltDeg, offX, alpha }) => {
+    const tilt = tiltDeg * Math.PI / 180;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(ep.x + offX, ep.y);
+    ctx.rotate(tilt);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    glowStroke('rgba(255,110,40,0.23)', 5, 1.2, 'rgba(255,100,30,0.34)', 0.9);
+    ctx.restore();
+  });
+
+  // ── Orbital module marker at top of single loop ───────────────────────────
+  const l3 = loops[0];
+  const l3tilt = l3.tiltDeg * Math.PI / 180;
+  // top of tilted ellipse: rotate (0, -ry) by tilt
+  const n3x = ep.x + l3.offX + (-l3.ry) * Math.sin(l3tilt);
+  const n3y = ep.y             + (-l3.ry) * Math.cos(l3tilt);
+
+  // ── LAUNCH ORBIT label near the departure loop ───────────────────────────
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = 'rgba(255,160,80,0.95)'; ctx.font = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText('EARTH ORBIT DEPARTURE', ep.x - PX * 1.2, ep.y + l3.ry + PX * 0.9);
+  ctx.restore();
+
+  // ── Outbound transfer arc ─────────────────────────────────────────────────
+  // Arc departs from the launch loop top and curves right toward the Moon.
+  // MOON_POS is upper-right; the arc then continues to L2 beyond.
+  const moonP = toScreen(MOON_POS);
+  const l2P   = toScreen(L2_POS);
+
+  // control point 1: sweep far right and slightly below Earth → clockwise outward bulge
+  const cp1x = ep.x + PX * 14.0;
+  const cp1y = ep.y + PX * 2.0;
+  // control point 2: upper-left of Moon → arc passes above Moon without overlap
+  const cp2x = moonP.x - PX * 4.7;
+  const cp2y = moonP.y - PX * 2.6;
+  // end: arrive exactly at L2 center
+  const endX  = l2P.x;
+  const endY  = l2P.y;
+
+  // glow halo pass
+  ctx.beginPath();
+  ctx.moveTo(ep.x, ep.y);
+  ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, endX, endY);
+  ctx.shadowColor = 'rgba(255,120,40,0.20)'; ctx.shadowBlur = 16;
+  ctx.strokeStyle = 'rgba(255,100,30,0.10)'; ctx.lineWidth = 9;
+  ctx.stroke(); ctx.shadowBlur = 0;
+
+  // mid glow
+  ctx.beginPath();
+  ctx.moveTo(ep.x, ep.y);
+  ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, endX, endY);
+  glowStroke('rgba(255,120,40,0.18)', 11, 4.5, 'rgba(255,106,42,0.38)', 2.2);
+
+  // bright core
+  ctx.beginPath();
+  ctx.moveTo(ep.x, ep.y);
+  ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, endX, endY);
+  ctx.shadowColor = 'rgba(252,61,33,0.38)'; ctx.shadowBlur = 5;
+  ctx.strokeStyle = 'rgba(252,61,33,0.38)'; ctx.lineWidth = 1.1;
+  ctx.stroke(); ctx.shadowBlur = 0;
+
+  // "OUTBOUND" label along midpoint of arc
+  const mx = lerp(lerp(ep.x, cp1x, 0.5), lerp(cp2x, endX, 0.5), 0.5);
+  const my = lerp(lerp(ep.y, cp1y, 0.5), lerp(cp2y, endY, 0.5), 0.5);
+  ctx.save();
+  ctx.globalAlpha = 0.62;
+  ctx.fillStyle = '#ff9a60'; ctx.font = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText('OUTBOUND', mx + 6, my - 4);
+  ctx.restore();
+
+  // ── Moving dot on outbound arc ────────────────────────────────────────────
+  const t   = (globalTime * 0.14) % 1;
+  const q0x = lerp(ep.x, cp1x, t),  q0y = lerp(ep.y, cp1y, t);
+  const q1x = lerp(cp1x, cp2x, t), q1y = lerp(cp1y, cp2y, t);
+  const q2x = lerp(cp2x, endX, t), q2y = lerp(cp2y, endY, t);
+  const r0x = lerp(q0x, q1x, t),   r0y = lerp(q0y, q1y, t);
+  const r1x = lerp(q1x, q2x, t),   r1y = lerp(q1y, q2y, t);
+  const dotX = lerp(r0x, r1x, t),  dotY = lerp(r0y, r1y, t);
+
+  ctx.beginPath(); ctx.arc(dotX, dotY, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle   = '#fff5e0';
+  ctx.shadowColor = '#ff6a2a'; ctx.shadowBlur = 14;
+  ctx.fill(); ctx.shadowBlur = 0;
+  ctx.beginPath(); ctx.arc(dotX, dotY, 2, 0, Math.PI * 2);
+  ctx.fillStyle = '#fc3d21'; ctx.fill();
+
+  // ── Blue symmetric orbit — 보스 클리어 후에만 표시 ──────────────────────────
+  if (uiPhase !== 'win') return;
+
+  // reflectPt: mirrors (px,py) about the infinite line through (ax,ay)→(bx,by)
+  function reflectPt(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t2    = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+    return { x: 2 * (ax + t2 * dx) - px,
+             y: 2 * (ay + t2 * dy) - py };
+  }
+
+  // Reflect the red Bezier control points about ep→l2P chord
+  const bcp1 = reflectPt(cp1x, cp1y, ep.x, ep.y, endX, endY);
+  const bcp2 = reflectPt(cp2x, cp2y, ep.x, ep.y, endX, endY);
+
+  // glow halo
+  ctx.beginPath();
+  ctx.moveTo(ep.x, ep.y);
+  ctx.bezierCurveTo(bcp1.x, bcp1.y, bcp2.x, bcp2.y, endX, endY);
+  ctx.shadowColor = 'rgba(90,150,255,0.04)'; ctx.shadowBlur = 18;
+  ctx.strokeStyle = 'rgba(70,130,255,0.02)'; ctx.lineWidth  = 9;
+  ctx.stroke(); ctx.shadowBlur = 0;
+
+  // mid glow
+  ctx.beginPath();
+  ctx.moveTo(ep.x, ep.y);
+  ctx.bezierCurveTo(bcp1.x, bcp1.y, bcp2.x, bcp2.y, endX, endY);
+  glowStroke('rgba(100,160,255,0.03)', 10, 4.5, 'rgba(90,150,255,0.07)', 2.0);
+
+  // bright core
+  ctx.beginPath();
+  ctx.moveTo(ep.x, ep.y);
+  ctx.bezierCurveTo(bcp1.x, bcp1.y, bcp2.x, bcp2.y, endX, endY);
+  ctx.shadowColor = 'rgba(80,140,255,0.08)'; ctx.shadowBlur = 5;
+  ctx.strokeStyle = 'rgba(100,160,255,0.08)'; ctx.lineWidth  = 1.1;
+  ctx.stroke(); ctx.shadowBlur = 0;
+
+  // "INBOUND" label at arc midpoint
+  const bmx = lerp(lerp(ep.x, bcp1.x, 0.5), lerp(bcp2.x, endX, 0.5), 0.5);
+  const bmy = lerp(lerp(ep.y, bcp1.y, 0.5), lerp(bcp2.y, endY, 0.5), 0.5);
+  ctx.save();
+  ctx.globalAlpha = 0.15;
+  ctx.fillStyle = '#90b8ff'; ctx.font = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText('INBOUND', bmx - 52, bmy - 4);
+  ctx.restore();
+
+  // Symmetric departure ellipse — tilt reflected about chord angle
+  {
+    const chordAngle = Math.atan2(endY - ep.y, endX - ep.x);
+    const blueTilt   = 2 * chordAngle - l3tilt;
+    const blueCenter = reflectPt(ep.x + l3.offX, ep.y, ep.x, ep.y, endX, endY);
+    ctx.save();
+    ctx.globalAlpha = l3.alpha * 0.26;
+    ctx.translate(blueCenter.x, blueCenter.y);
+    ctx.rotate(blueTilt);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, l3.rx, l3.ry, 0, 0, Math.PI * 2);
+    glowStroke('rgba(80,130,255,0.06)', 5, 1.2, 'rgba(100,155,255,0.09)', 0.9);
+    ctx.restore();
+  }
+
+  // Moving dot on blue arc (half-phase offset from red dot)
+  {
+    const bt    = (globalTime * 0.14 + 0.5) % 1;
+    const bq0x  = lerp(ep.x,  bcp1.x, bt), bq0y  = lerp(ep.y,  bcp1.y, bt);
+    const bq1x  = lerp(bcp1.x, bcp2.x, bt), bq1y  = lerp(bcp1.y, bcp2.y, bt);
+    const bq2x  = lerp(bcp2.x, endX,  bt), bq2y  = lerp(bcp2.y, endY,  bt);
+    const br0x  = lerp(bq0x, bq1x, bt),    br0y  = lerp(bq0y, bq1y, bt);
+    const br1x  = lerp(bq1x, bq2x, bt),    br1y  = lerp(bq1y, bq2y, bt);
+    const bdotX = lerp(br0x, br1x, bt),    bdotY = lerp(br0y, br1y, bt);
+
+    ctx.save();
+    ctx.globalAlpha = 0.3;
+    ctx.beginPath(); ctx.arc(bdotX, bdotY, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle   = '#e8f2ff';
+    ctx.shadowColor = '#5080ff'; ctx.shadowBlur = 14;
+    ctx.fill(); ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(bdotX, bdotY, 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#6090e0'; ctx.fill();
+    ctx.restore();
+  }
+
+}
+
+// ─── Draw: Earth at launch origin ────────────────────────────────────────────
+const EARTH_POS = { re: -6, im: 0 };
+function drawEarth() {
+  const p = toScreen(EARTH_POS);
+  const r = PX * 0.76;
+  // Sphere → Three.js mid3d
+  ctx.fillStyle = 'rgba(120,210,255,0.95)';
+  ctx.font = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText('EARTH', p.x - 22, p.y + r + 18);
+}
+
+// Moon sits upper-right; L2 is placed behind/beyond Moon along the outbound direction.
+const MOON_POS = { re: 7.2, im: 7.4 };
+const L2_POS   = { re: 8.5, im: 8.0 };
+
+// ─── Draw: Moon with L2 destination behind it ────────────────────────────────
+function drawMoon() {
+  const p      = toScreen(MOON_POS);
+  const r      = PX * 0.72;
+  const pulse  = 0.5 + 0.5 * Math.sin(globalTime * 1.8);
+  const TWO_PI = Math.PI * 2;
+
+  // ── L2 destination marker — drawn first so it appears behind the Moon ────
+  const l2p     = toScreen(L2_POS);
+  const l2r     = PX * 0.20;
+  const l2pulse = 0.5 + 0.5 * Math.sin(globalTime * 2.4 + 1.2);
+  const l2rot   = globalTime * 0.22;
+  // L2 outer glow bloom
+  const l2bg = ctx.createRadialGradient(l2p.x, l2p.y, 0, l2p.x, l2p.y, PX * 1.8);
+  l2bg.addColorStop(0, 'rgba(252,61,33,0.10)');
+  l2bg.addColorStop(1, 'rgba(252,61,33,0)');
+  ctx.beginPath(); ctx.arc(l2p.x, l2p.y, PX * 1.8, 0, TWO_PI);
+  ctx.fillStyle = l2bg; ctx.fill();
+  // L2 mission target rings
+  const l2OutR = l2r * 3.2 * (1 + l2pulse * 0.03);
+  for (let s = 0; s < 8; s++) {
+    const a0 = (s / 8) * TWO_PI + l2rot + 0.10;
+    const a1 = ((s + 1) / 8) * TWO_PI + l2rot - 0.10;
+    ctx.beginPath(); ctx.arc(l2p.x, l2p.y, l2OutR, a0, a1);
+    ctx.shadowColor = `rgba(252,61,33,${0.45 + l2pulse * 0.3})`;
+    ctx.shadowBlur  = 8;
+    ctx.strokeStyle = `rgba(252,80,33,${0.40 + l2pulse * 0.30})`;
+    ctx.lineWidth = 1.2; ctx.stroke(); ctx.shadowBlur = 0;
+  }
+  ctx.beginPath(); ctx.arc(l2p.x, l2p.y, l2r * 1.9, 0, TWO_PI);
+  ctx.setLineDash([3, 5]);
+  ctx.strokeStyle = `rgba(252,61,33,${0.30 + l2pulse * 0.20})`;
+  ctx.lineWidth = 0.9; ctx.stroke(); ctx.setLineDash([]);
+  drawRotatingHexFrame(l2p.x, l2p.y, l2r * 2.6, l2rot, `rgba(252,100,40,${0.45 + l2pulse * 0.20})`, 1.2, 9);
+  ctx.beginPath(); ctx.arc(l2p.x, l2p.y, l2r * 0.55, 0, TWO_PI);
+  ctx.fillStyle = `rgba(252,61,33,${0.55 + l2pulse * 0.35})`;
+  ctx.shadowColor = '#fc3d21'; ctx.shadowBlur = 14;
+  ctx.fill(); ctx.shadowBlur = 0;
+  ctx.fillStyle = `rgba(252,100,50,${0.90 + l2pulse * 0.10})`; ctx.font = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText('L2 TARGET', l2p.x + l2r * 2.1, l2p.y - l2r * 1.4);
+
+  // Moon sphere → Three.js mid3d
+
+  // ── Moon label ───────────────────────────────────────────────────────────
+  ctx.fillStyle = 'rgba(225,230,245,0.98)'; ctx.font = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText('MOON', p.x - 22, p.y + r + 20);
+}
+
+function drawLunarDepartureCutscene() {
+  if (!lunarDeparture.active) return;
+
+  const W = canvas.width, H = canvas.height;
+  const t = Math.min(lunarDeparture.t / lunarDeparture.duration, 1);
+  const liftT = Math.max(0, Math.min((t - 0.34) / 0.48, 1));
+  const lookAlpha = Math.max(0, 1 - Math.max(0, t - 0.26) / 0.18);
+  const fadeIn = Math.min(t / 0.12, 1);
+  const fadeOut = t > 0.86 ? 1 - (t - 0.86) / 0.14 : 1;
+  const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#000000');
+  sky.addColorStop(0.62, '#02040b');
+  sky.addColorStop(1, '#070911');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // Sparse, still star field.
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  for (let i = 0; i < 95; i++) {
+    const x = (Math.sin(i * 47.31) * 0.5 + 0.5) * W;
+    const y = (Math.cos(i * 29.17) * 0.5 + 0.5) * H * 0.56;
+    const r = 0.45 + (i % 4) * 0.18;
+    ctx.globalAlpha = alpha * (0.35 + (i % 7) * 0.08);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = alpha;
+
+  const earthX = W * 0.52;
+  const earthY = H * (0.23 - liftT * 0.04);
+  const earthR = Math.min(W, H) * (0.072 + liftT * 0.018);
+  const earthGlow = ctx.createRadialGradient(earthX, earthY, 0, earthX, earthY, earthR * 3.4);
+  earthGlow.addColorStop(0, 'rgba(150,220,255,0.34)');
+  earthGlow.addColorStop(0.42, 'rgba(70,145,255,0.13)');
+  earthGlow.addColorStop(1, 'rgba(50,120,255,0)');
+  ctx.fillStyle = earthGlow;
+  ctx.beginPath(); ctx.arc(earthX, earthY, earthR * 3.4, 0, Math.PI * 2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(earthX, earthY);
+  ctx.beginPath();
+  ctx.arc(0, 0, earthR, 0, Math.PI * 2);
+  ctx.clip();
+  if (imageReady(cutsceneImages.earth)) {
+    drawImageCover(ctx, cutsceneImages.earth, -earthR, -earthR, earthR * 2, earthR * 2, 0.50, 0.50);
+  } else {
+    const eg = ctx.createRadialGradient(-earthR * 0.4, -earthR * 0.45, earthR * 0.1, 0, 0, earthR);
+    eg.addColorStop(0, '#e9fbff');
+    eg.addColorStop(0.22, '#79c9ff');
+    eg.addColorStop(0.58, '#1f6fc5');
+    eg.addColorStop(1, '#06316d');
+    ctx.fillStyle = eg;
+    ctx.fillRect(-earthR, -earthR, earthR * 2, earthR * 2);
+  }
+  ctx.globalCompositeOperation = 'screen';
+  const earthLight = ctx.createRadialGradient(-earthR * 0.36, -earthR * 0.44, earthR * 0.05, 0, 0, earthR);
+  earthLight.addColorStop(0, 'rgba(255,255,255,0.34)');
+  earthLight.addColorStop(0.48, 'rgba(80,180,255,0.16)');
+  earthLight.addColorStop(1, 'rgba(20,80,170,0.02)');
+  ctx.fillStyle = earthLight;
+  ctx.fillRect(-earthR, -earthR, earthR * 2, earthR * 2);
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = 'rgba(150,225,255,0.72)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(earthX, earthY, earthR, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+
+  const horizonY = H * 0.72;
+  const surfaceY = x => horizonY + Math.sin(x * 0.012 + 0.8) * 7 + Math.sin(x * 0.031) * 3;
+  const traceSurface = () => {
+    ctx.beginPath();
+    ctx.moveTo(0, surfaceY(0));
+    for (let x = 0; x <= W; x += W / 18) ctx.lineTo(x, surfaceY(x));
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+  };
+  traceSurface();
+  const moonGrad = ctx.createLinearGradient(0, horizonY - 30, 0, H);
+  moonGrad.addColorStop(0, '#9a9687');
+  moonGrad.addColorStop(0.35, '#64645f');
+  moonGrad.addColorStop(1, '#232421');
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = moonGrad;
+  ctx.fillRect(0, horizonY - 35, W, H - horizonY + 60);
+  if (imageReady(cutsceneImages.moon)) {
+    const img = cutsceneImages.moon;
+    const sx = img.naturalWidth * 0.08;
+    const sy = img.naturalHeight * 0.34;
+    const sw = img.naturalWidth * 0.84;
+    const sh = img.naturalHeight * 0.31;
+    ctx.globalAlpha = alpha * 0.44;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, horizonY - 40, W, H - horizonY + 90);
+    ctx.globalAlpha = alpha * 0.28;
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(img, sx, sy, sw, sh, -W * 0.06, horizonY - 24, W * 1.12, H - horizonY + 64);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  const surfaceShade = ctx.createLinearGradient(0, horizonY - 26, 0, H);
+  surfaceShade.addColorStop(0, 'rgba(255,252,226,0.18)');
+  surfaceShade.addColorStop(0.42, 'rgba(80,82,76,0.12)');
+  surfaceShade.addColorStop(1, 'rgba(0,0,0,0.42)');
+  ctx.fillStyle = surfaceShade;
+  ctx.fillRect(0, horizonY - 35, W, H - horizonY + 60);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(225,220,200,0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(0, surfaceY(0));
+  for (let x = 0; x <= W; x += W / 18) ctx.lineTo(x, surfaceY(x));
+  ctx.stroke();
+
+  for (let i = 0; i < 16; i++) {
+    const cx = (i * 0.071 % 1) * W;
+    const cy = horizonY + 35 + (i % 5) * 28;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 18 + (i % 3) * 10, 4 + (i % 2) * 3, Math.sin(i) * 0.6, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(20,20,18,0.24)';
+    ctx.stroke();
+  }
+
+  const padX = W * 0.44;
+  const padY = horizonY + 10;
+  const shipX = padX + (earthX - padX) * easeInOutCubic(liftT) * 0.72;
+  const shipY = padY + (earthY - padY) * easeInOutCubic(liftT) * 0.68 - liftT * 36;
+  const shipScale = Math.max(0.72, 1 - liftT * 0.28) * Math.min(W, H) * 0.038;
+  const shipAng = Math.atan2(earthY - padY, earthX - padX) + Math.PI / 2;
+
+  ctx.save();
+  ctx.translate(shipX, shipY);
+  ctx.rotate(shipAng);
+  drawSlsRocket2D(ctx, shipScale, {
+    flame: liftT > 0.08 ? Math.min(1, (liftT - 0.08) / 0.18) : 0,
+    detail: 1,
+  });
+  ctx.restore();
+
+  if (lookAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = alpha * lookAlpha;
+    ctx.setLineDash([5, 8]);
+    ctx.strokeStyle = 'rgba(90,245,216,0.50)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(padX, padY - 22); ctx.lineTo(earthX, earthY + earthR * 1.2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(90,245,216,0.84)';
+    ctx.font = 'bold 12px Pretendard, sans-serif';
+    ctx.fillText('EARTHRISE TARGET LOCK', earthX - 72, earthY + earthR * 2.0);
+    ctx.restore();
+  }
+
+  ctx.fillStyle = 'rgba(90,245,216,0.86)';
+  ctx.font = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText(liftT < 0.08 ? 'LUNAR SURFACE // EARTH RETURN BURN STANDBY' : 'EARTH RETURN BURN', 24, H - 34);
+  ctx.restore();
+}
+
+// ─── Draw: obstacles ──────────────────────────────────────────────────────────
+function drawObstacles(dt) {
+  for (let idx = 0; idx < OBSTACLES.length; idx++) {
+    obsRot[idx] += dt * (0.22 + idx * 0.06);
+    const obs = OBSTACLES[idx];
+    const p   = toScreen(obs);
+    const r   = OBS_RADIUS * PX;
+
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 1.9);
+    g.addColorStop(0, 'rgba(255,169,64,0.22)'); g.addColorStop(1, 'rgba(255,80,0,0)');
+    ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = g; ctx.fill();
+
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(obsRot[idx]);
+    ctx.beginPath();
+    const shape = OBS_SHAPES[idx];
+    for (let i = 0; i < shape.length; i++) {
+      const vr = shape[i].rad * r;
+      const vx = Math.cos(shape[i].ang) * vr, vy = Math.sin(shape[i].ang) * vr;
+      i === 0 ? ctx.moveTo(vx, vy) : ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(35,18,4,0.92)'; ctx.fill();
+    ctx.strokeStyle = '#ffa940'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,169,64,0.18)'; ctx.lineWidth = 1;
+    ctx.setLineDash([3, 5]); ctx.stroke(); ctx.setLineDash([]);
+
+    ctx.fillStyle = 'rgba(255,180,80,0.80)'; ctx.font = 'bold 12px Pretendard, sans-serif';
+    ctx.fillText(`${obs.re}+${obs.im}i`, p.x - 18, p.y + r * 1.9 + 14);
+  }
+}
+
+// ─── Helper: rotating hexagonal frame ────────────────────────────────────────
+function drawRotatingHexFrame(cx, cy, radius, angle, strokeStyle, lineWidth, blur) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  for (let v = 0; v < 6; v++) {
+    const a = (v / 6) * Math.PI * 2;
+    v === 0 ? ctx.moveTo(Math.cos(a) * radius, Math.sin(a) * radius)
+            : ctx.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth   = lineWidth;
+  ctx.shadowColor = strokeStyle;
+  ctx.shadowBlur  = blur;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+// ─── Draw: orbital modules (space-station style) ─────────────────────────────
+function drawOrbitalModuleIcon(type, base, { cleared = false, current = false, pulse = 0 } = {}) {
+  const active = cleared || current;
+  const hull = cleared ? '#dfffee' : active ? '#e8fbff' : 'rgba(200,220,230,0.54)';
+  const shade = cleared ? '#7be7a8' : active ? '#79d8ff' : 'rgba(90,120,135,0.42)';
+  const panel = cleared ? '#2ecb7a' : active ? '#2f88d8' : 'rgba(34,80,120,0.46)';
+  const stroke = cleared ? 'rgba(136,255,176,0.85)' : active ? 'rgba(90,245,216,0.82)' : 'rgba(90,245,216,0.24)';
+  const glow = cleared ? 'rgba(80,220,140,0.35)' : active ? `rgba(90,245,216,${0.22 + pulse * 0.18})` : 'rgba(90,245,216,0.06)';
+  const s = base * (current ? 1.12 + pulse * 0.05 : 1.02);
+
+  const panelRect = (x, y, w, h, rot = 0) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = panel;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, Math.max(1, s * 0.04));
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+    ctx.lineWidth = 0.55;
+    for (let k = -1; k <= 1; k++) {
+      ctx.beginPath(); ctx.moveTo(k * w / 4, -h / 2); ctx.lineTo(k * w / 4, h / 2); ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  ctx.save();
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = current ? 18 : cleared ? 12 : 4;
+
+  if (type === 'unity') {
+    panelRect(-s * 0.82, 0, s * 0.72, s * 0.30);
+    panelRect( s * 0.82, 0, s * 0.72, s * 0.30);
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-s * 0.45, 0); ctx.lineTo(s * 0.45, 0); ctx.stroke();
+    ctx.fillStyle = hull;
+    ctx.beginPath(); ctx.roundRect(-s * 0.42, -s * 0.18, s * 0.84, s * 0.36, s * 0.14); ctx.fill();
+    ctx.strokeStyle = stroke; ctx.stroke();
+    ctx.fillStyle = shade;
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.16, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'lab') {
+    panelRect(-s * 0.76, -s * 0.06, s * 0.62, s * 0.24);
+    panelRect( s * 0.76, -s * 0.06, s * 0.62, s * 0.24);
+    ctx.fillStyle = hull;
+    ctx.beginPath(); ctx.roundRect(-s * 0.56, -s * 0.23, s * 1.12, s * 0.46, s * 0.20); ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = shade;
+    ctx.fillRect(-s * 0.32, -s * 0.20, s * 0.10, s * 0.40);
+    ctx.fillRect( s * 0.20, -s * 0.20, s * 0.10, s * 0.40);
+  } else if (type === 'kibo') {
+    panelRect(-s * 0.68, s * 0.12, s * 0.54, s * 0.22, -0.12);
+    panelRect( s * 0.68, s * 0.12, s * 0.54, s * 0.22, 0.12);
+    ctx.fillStyle = hull;
+    ctx.beginPath(); ctx.roundRect(-s * 0.48, -s * 0.24, s * 0.78, s * 0.48, s * 0.12); ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = shade;
+    ctx.beginPath(); ctx.roundRect(s * 0.24, -s * 0.14, s * 0.38, s * 0.28, s * 0.06); ctx.fill();
+    ctx.strokeStyle = stroke; ctx.stroke();
+  } else if (type === 'cygnus') {
+    panelRect(-s * 0.58, 0, s * 0.46, s * 0.28, -0.35);
+    panelRect( s * 0.58, 0, s * 0.46, s * 0.28, 0.35);
+    ctx.fillStyle = hull;
+    ctx.beginPath(); ctx.roundRect(-s * 0.28, -s * 0.50, s * 0.56, s * 1.00, s * 0.24); ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = shade;
+    ctx.beginPath(); ctx.arc(0, -s * 0.36, s * 0.19, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'halo') {
+    panelRect(-s * 0.78, -s * 0.08, s * 0.66, s * 0.24);
+    panelRect( s * 0.78, -s * 0.08, s * 0.66, s * 0.24);
+    ctx.fillStyle = hull;
+    ctx.beginPath(); ctx.roundRect(-s * 0.46, -s * 0.30, s * 0.92, s * 0.60, s * 0.22); ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.strokeStyle = shade; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.arc(-s * 0.23, 0, s * 0.16, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc( s * 0.23, 0, s * 0.16, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    panelRect(-s * 0.85, 0, s * 0.72, s * 0.30);
+    panelRect( s * 0.85, 0, s * 0.72, s * 0.30);
+    panelRect(0, -s * 0.63, s * 0.26, s * 0.52, Math.PI / 2);
+    ctx.fillStyle = hull;
+    ctx.beginPath(); ctx.roundRect(-s * 0.26, -s * 0.26, s * 0.52, s * 0.52, s * 0.10); ctx.fill();
+    ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = shade;
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.13, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawNodes() {
+  const TWO_PI = Math.PI * 2;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const node    = nodes[i];
+    if (node.finalBoss) continue;
+    const p       = toScreen(node.position);
+    const cleared = clearedNodes.includes(i);
+    const current = i === currentNodeIndex;
+    const base    = PX * 0.14;
+
+    // state-dependent palette
+    const cCore  = cleared ? '#88ffb0' : current ? '#5af5d8' : 'rgba(90,245,216,0.32)';
+    const cRing  = cleared ? 'rgba(136,255,176,0.55)' : current ? 'rgba(90,245,216,0.7)' : 'rgba(90,245,216,0.18)';
+    const cGlow  = cleared ? 'rgba(80,220,140,0.22)' : current ? 'rgba(90,245,216,0.28)' : 'rgba(90,245,216,0.06)';
+    const cText  = cleared ? 'rgba(136,255,176,0.9)' : current ? '#5af5d8' : 'rgba(90,245,216,0.38)';
+    const pulse  = current ? 0.5 + 0.5 * Math.sin(globalTime * 3.2) : 0;
+    const rotSlow = globalTime * (current ? 0.4 : 0.12) * (cleared ? 0.05 : 1);
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // ── 2D HUD ring (3D octahedron in mid3d layer is the main visual) ─────────
+    // Keep only the outer scan ring + minimal HUD chrome; 3D handles geometry.
+    const outerR = base * (1.85 + pulse * 0.08);
+
+    // Outer segmented scan ring — reduced opacity so 3D shines through
+    const segN = 8, gap = 0.22;
+    for (let s = 0; s < segN; s++) {
+      const a0 = (s / segN) * TWO_PI + rotSlow + gap * 0.5;
+      const a1 = ((s + 1) / segN) * TWO_PI + rotSlow - gap * 0.5;
+      ctx.beginPath(); ctx.arc(0, 0, outerR, a0, a1);
+      ctx.strokeStyle = cleared
+        ? `rgba(136,255,176,${current ? 0.45 : 0.28})`
+        : current ? `rgba(90,245,216,${0.30 + pulse * 0.18})` : 'rgba(90,245,216,0.10)';
+      ctx.lineWidth = current ? 1.1 : 0.6;
+      ctx.shadowColor = cCore; ctx.shadowBlur = current ? 6 : 2;
+      ctx.stroke(); ctx.shadowBlur = 0;
+    }
+
+    // Outer hex frame (very thin HUD overlay)
+    const hexR   = base * 2.45;
+    const hexRot = globalTime * (current ? 0.22 : cleared ? 0.05 : 0.09);
+    const hexCol = cleared ? 'rgba(108,255,179,0.25)'
+                 : current ? 'rgba(90,245,216,0.22)'
+                 :           'rgba(90,245,216,0.07)';
+    drawRotatingHexFrame(0, 0, hexR, hexRot, hexCol, 0.7, current ? 4 : 0);
+
+    // ── labels ──────────────────────────────────────────────────────────────
+    ctx.fillStyle = cText; ctx.font = 'bold 13px Pretendard, sans-serif';
+    ctx.fillText(node.name,        -base * 2.2, -outerR - 9);
+    ctx.fillStyle = cleared
+      ? 'rgba(136,255,176,0.85)'
+      : current ? 'rgba(90,245,216,0.80)' : 'rgba(90,245,216,0.50)';
+    ctx.font = '12px Pretendard, sans-serif';
+    ctx.fillText(`period  n = ${node.period}`, -base * 1.8, outerR + 16);
+
+    ctx.restore();
+  }
+}
+
+// ─── Draw: ship travel trail & waypoint beam ─────────────────────────────────
+function drawShipTravelFX() {
+  if (!shipTravel.active) return;
+
+  // ── Waypoint beam: dashed line from ship to destination ──────────────────
+  const shipP = toScreen(state.z);
+  const destP = toScreen(shipTravel.to);
+  ctx.save();
+  ctx.setLineDash([5, 10]);
+  ctx.strokeStyle = `rgba(90,245,216,0.22)`;
+  ctx.lineWidth   = 1;
+  ctx.beginPath();
+  if (shipTravel.route?.type === 'outbound') {
+    const startU = easeInOutCubic(shipTravel.t);
+    for (let k = 0; k <= 30; k++) {
+      const u = startU + (1 - startU) * (k / 30);
+      const p = toScreen(outboundRoutePoint(shipTravel.route, u));
+      k === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+    }
+  } else {
+    ctx.moveTo(shipP.x, shipP.y);
+    ctx.lineTo(destP.x, destP.y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // ── Glowing trail: from departure point to current position ──────────────
+  if (shipTrailPts.length >= 2) {
+    for (let i = 1; i < shipTrailPts.length; i++) {
+      const prev = shipTrailPts[i - 1];
+      const cur  = shipTrailPts[i];
+      const alpha = (1 - cur.age / 1.4) * 0.75;
+      ctx.beginPath();
+      ctx.moveTo(prev.x, prev.y);
+      ctx.lineTo(cur.x, cur.y);
+      ctx.strokeStyle = `rgba(90,245,216,${alpha.toFixed(3)})`;
+      ctx.lineWidth   = 2.5 * (1 - cur.age / 1.4);
+      ctx.shadowColor = '#5af5d8';
+      ctx.shadowBlur  = 10;
+      ctx.stroke();
+      ctx.shadowBlur  = 0;
+    }
+  }
+
+  // ── Destination node arrival flash ring ──────────────────────────────────
+  if (shipTravel.t > 0.85) {
+    const flashAlpha = (shipTravel.t - 0.85) / 0.15;
+    ctx.beginPath();
+    ctx.arc(destP.x, destP.y, PX * 0.22 * (1 + flashAlpha * 0.6), 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(90,245,216,${(flashAlpha * 0.9).toFixed(3)})`;
+    ctx.lineWidth   = 2;
+    ctx.shadowColor = '#5af5d8';
+    ctx.shadowBlur  = 20;
+    ctx.stroke();
+    ctx.shadowBlur  = 0;
+  }
+}
+
+function drawBurnPreview() {
+  if (!burnArmed || !pendingBurn || shipTravel.active || uiPhase !== 'playing') return;
+
+  const shipP = toScreen(state.z);
+  const destP = toScreen(pendingBurn.to);
+  const route = pendingBurn.route || makeOutboundRoute(state.z, pendingBurn.to);
+  const pulse = 0.5 + 0.5 * Math.sin(globalTime * 5.5);
+  const routeDir = outboundRouteDirection(route, 0.988);
+  const ang = Math.atan2(-routeDir.im, routeDir.re);
+  const arrow = 11;
+
+  ctx.save();
+  ctx.setLineDash([8, 10]);
+  ctx.strokeStyle = `rgba(90,245,216,${0.35 + pulse * 0.28})`;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = '#5af5d8';
+  ctx.shadowBlur = 12 + pulse * 10;
+  ctx.beginPath();
+  for (let k = 0; k <= 34; k++) {
+    const p = toScreen(outboundRoutePoint(route, k / 34));
+    k === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+  ctx.moveTo(destP.x, destP.y);
+  ctx.lineTo(destP.x - Math.cos(ang - 0.45) * arrow, destP.y - Math.sin(ang - 0.45) * arrow);
+  ctx.lineTo(destP.x - Math.cos(ang + 0.45) * arrow, destP.y - Math.sin(ang + 0.45) * arrow);
+  ctx.closePath();
+  ctx.fillStyle = `rgba(90,245,216,${0.65 + pulse * 0.25})`;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(destP.x, destP.y, PX * (0.22 + pulse * 0.08), 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(136,224,160,${0.35 + pulse * 0.32})`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = 'rgba(90,245,216,0.82)';
+  ctx.font = 'bold 12px Pretendard, sans-serif';
+  ctx.fillText('BURN VECTOR LOCKED', destP.x - 58, destP.y - PX * 0.34);
+  ctx.restore();
+}
+
+// ─── Draw: path trail ─────────────────────────────────────────────────────────
+function drawPath() {
+  if (state.path.length < 2) return;
+  ctx.beginPath(); ctx.setLineDash([3, 8]);
+  ctx.strokeStyle = 'rgba(90,245,216,0.18)'; ctx.lineWidth = 1;
+  for (let i = 0; i < state.path.length; i++) {
+    const p = toScreen(state.path[i]);
+    i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+}
+
+// ─── Draw: Orion spacecraft ───────────────────────────────────────────────────
+function drawShip(dt) {
+  // 3D ship mesh (mid3d layer) handles the hull visual.
+  // This 2D layer draws only: engine plume FX + antenna + travel-trail glow.
+  state.thrustTime = Math.max(0, state.thrustTime - dt);
+  const p   = toScreen(state.z);
+  const ang = Math.atan2(state.psi.im, state.psi.re);
+  const rot = Math.PI / 2 - ang;
+  const s   = PX * 0.3;
+
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(rot);
+
+  // ── 2D SLS hull silhouette — covers orbit lines on 2D canvas ─────────────
+  drawSlsRocket2D(ctx, s * 0.62, { flame: 0, detail: 0.75 });
+
+  // ── Engine plume — chemical rocket (orange/white flame) ──────────────────
+  if (state.thrustTime > 0) {
+    const tf       = state.thrustTime / 0.35;
+    const flicker  = 0.88 + 0.12 * Math.sin(globalTime * 42);
+    const plumeLen = s * (1.2 + tf * 1.3) * flicker;
+    // Outer bloom (red-orange halo)
+    const eg = ctx.createRadialGradient(0, s * 0.85, 0, 0, s * 0.85, plumeLen * 1.1);
+    eg.addColorStop(0,   `rgba(255,200, 60,${0.80 * tf})`);
+    eg.addColorStop(0.35,`rgba(255,110, 20,${0.55 * tf})`);
+    eg.addColorStop(0.7, `rgba(200, 40,  0,${0.25 * tf})`);
+    eg.addColorStop(1,    'rgba(140,20,0,0)');
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.22, s * 0.70); ctx.lineTo(s * 0.22, s * 0.70);
+    ctx.lineTo( s * 0.07 * tf * flicker, s * 0.70 + plumeLen);
+    ctx.lineTo(-s * 0.07 * tf * flicker, s * 0.70 + plumeLen);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(255,130,30,${0.50 * tf})`; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, s * 0.90, s * 0.65 * tf, 0, Math.PI * 2);
+    ctx.fillStyle = eg; ctx.fill();
+    // white-yellow core spike
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.08, s * 0.72); ctx.lineTo(s * 0.08, s * 0.72);
+    ctx.lineTo(0, s * 0.72 + plumeLen * 0.50);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(255,250,200,${0.90 * tf * flicker})`; ctx.fill();
+    // inner bright white dot at nozzle exit
+    ctx.beginPath(); ctx.arc(0, s * 0.76, s * 0.07, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,240,${tf})`; ctx.fill();
+  }
+
+  // ── Antenna (stays as a 2D element on top of 3D hull) ─────────────────────
+  ctx.beginPath(); ctx.moveTo(0, -s * 1.00); ctx.lineTo(0, -s * 1.52);
+  ctx.strokeStyle = 'rgba(90,245,216,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+  // Antenna tip glow dot
+  ctx.beginPath(); ctx.arc(0, -s * 1.52, 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(90,245,216,0.80)';
+  ctx.shadowColor = '#5af5d8'; ctx.shadowBlur = 6;
+  ctx.fill(); ctx.shadowBlur = 0;
+
+  ctx.restore();
+}
+
+// ─── Draw: interactive complex plane (launch phase) ──────────────────────────
+function drawLaunchComplexPlane() {
+  const TWO_PI = Math.PI * 2;
+
+  // Panel occupies right edge; complex plane lives in the remaining left area
+  const panelW = Math.min(460, canvas.width * 0.42);
+  const availW = canvas.width - panelW - 20;
+  const cx = availW * 0.50;                                       // plane center x
+  const cy = canvas.height * 0.50;                               // plane center y
+  const R  = Math.min(availW * 0.30, canvas.height * 0.30);     // unit circle radius
+
+  // ── Soft background glow ─────────────────────────────────────────────────
+  const bgG = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 2.1);
+  bgG.addColorStop(0,   'rgba(10,20,46,0.78)');
+  bgG.addColorStop(0.7, 'rgba(6,12,28,0.55)');
+  bgG.addColorStop(1,   'rgba(6,12,28,0)');
+  ctx.beginPath(); ctx.arc(cx, cy, R * 2.1, 0, TWO_PI);
+  ctx.fillStyle = bgG; ctx.fill();
+
+  // ── Subtle grid ──────────────────────────────────────────────────────────
+  ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+  ctx.lineWidth   = 1;
+  for (let n = -2; n <= 2; n++) {
+    const gx = cx + n * R, gy = cy + n * R;
+    ctx.beginPath(); ctx.moveTo(gx, cy - R * 2.3); ctx.lineTo(gx, cy + R * 2.3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx - R * 2.3, gy); ctx.lineTo(cx + R * 2.3, gy); ctx.stroke();
+  }
+
+  // ── Axes ─────────────────────────────────────────────────────────────────
+  const aLen = R * 2.1;
+  ctx.strokeStyle = 'rgba(255,255,255,0.62)';
+  ctx.lineWidth   = 1.8;
+  // Real axis
+  ctx.beginPath(); ctx.moveTo(cx - aLen, cy); ctx.lineTo(cx + aLen, cy); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + aLen,     cy);
+  ctx.lineTo(cx + aLen - 9, cy - 5);
+  ctx.lineTo(cx + aLen - 9, cy + 5);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,0.62)'; ctx.fill();
+  // Imaginary axis
+  ctx.beginPath(); ctx.moveTo(cx, cy + aLen); ctx.lineTo(cx, cy - aLen); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx,     cy - aLen);
+  ctx.lineTo(cx - 5, cy - aLen + 9);
+  ctx.lineTo(cx + 5, cy - aLen + 9);
+  ctx.closePath();
+  ctx.fill();
+
+  // Axis labels
+  ctx.fillStyle = 'rgba(255,255,255,0.60)';
+  ctx.font      = 'bold 14px Pretendard, sans-serif';
+  ctx.fillText('실수부', cx + aLen + 10, cy + 5);
+  ctx.fillText('허수부', cx + 9, cy - aLen - 8);
+
+  // Tick marks + numbers
+  ctx.font = '12px Pretendard, sans-serif';
+  for (let n = -2; n <= 2; n++) {
+    if (n === 0) continue;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1;
+    const gx = cx + n * R, gy = cy - n * R;
+    // real ticks
+    ctx.beginPath(); ctx.moveTo(gx, cy - 5); ctx.lineTo(gx, cy + 5); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.40)';
+    ctx.fillText(n.toString(), gx - 5, cy + 18);
+    // imag ticks
+    ctx.beginPath(); ctx.moveTo(cx - 5, gy); ctx.lineTo(cx + 5, gy); ctx.stroke();
+    const iLabel = n ===  1 ? 'i' : n === -1 ? '−i' : `${n}i`;
+    ctx.fillText(iLabel, cx + 9, gy + 4);
+  }
+
+  // ── Unit circle ───────────────────────────────────────────────────────────
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, TWO_PI);
+  ctx.setLineDash([5, 7]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+  ctx.lineWidth   = 1.6;
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // "1" marker on positive real axis
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.font      = '12px Pretendard, sans-serif';
+  ctx.beginPath(); ctx.arc(cx + R, cy, 3.5, 0, TWO_PI);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill();
+
+  // ── Info box (top-left of plane) ─────────────────────────────────────────
+  const bx = cx - R * 2.08, by = cy - R * 2.1;
+  const bw = R * 1.05,      bh = 64;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, 7);
+  ctx.fillStyle   = 'rgba(8,14,32,0.92)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(90,245,216,0.30)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = '#5af5d8';
+  ctx.font      = 'bold 13px Pretendard, sans-serif';
+  ctx.fillText('60° 회전 도전', bx + 10, by + 20);
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.font      = '12px Pretendard, sans-serif';
+  ctx.fillText('6주기 찾기  •  ord(w) = 6', bx + 10, by + 38);
+  ctx.fillStyle = 'rgba(90,245,216,0.50)';
+  ctx.font      = '11px Pretendard, sans-serif';
+  ctx.fillText('w⁶ = 1 을 만족하는 w 를 선택', bx + 10, by + 54);
+
+  // ── Selected complex number visualization ─────────────────────────────────
+  if (launchSelectedIdx >= 0 && launchSelectedIdx < launchChoices.length) {
+    const w   = launchChoices[launchSelectedIdx].value;
+    const mag = Math.hypot(w.re, w.im);
+
+    if (Math.abs(mag - 1) < 0.15) {   // only unit-circle numbers
+      const angle = Math.atan2(w.im, w.re);   // mathematical angle (CCW from +real)
+      const px    = cx + w.re * R;
+      const py    = cy - w.im * R;            // canvas y is flipped
+
+      // ── Outer glow of radius ───────────────────────────────────────────
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py);
+      ctx.strokeStyle = 'rgba(90,245,216,0.25)';
+      ctx.lineWidth   = 10;
+      ctx.stroke();
+
+      // ── Glowing blue radius line ───────────────────────────────────────
+      ctx.save();
+      ctx.shadowColor = '#5af5d8'; ctx.shadowBlur = 20;
+      ctx.strokeStyle = '#5af5d8'; ctx.lineWidth  = 2.5;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py);
+      ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.restore();
+
+      // ── Yellow angle arc (canvas arc: 0 → -angle, dir based on sign) ──
+      const arcR = R * 0.22;
+      ctx.save();
+      ctx.strokeStyle = '#f0c040'; ctx.lineWidth = 1.8;
+      ctx.shadowColor = '#f0c040'; ctx.shadowBlur = 6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, arcR, 0, -angle, angle > 0);
+      ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.restore();
+
+      // θ label at arc midpoint
+      const midCA = -(angle / 2);               // midpoint canvas angle
+      const mlx   = cx + Math.cos(midCA) * (arcR + 18);
+      const mly   = cy + Math.sin(midCA) * (arcR + 18);
+      ctx.fillStyle = '#f0c040';
+      ctx.font      = 'bold 14px Pretendard, sans-serif';
+      ctx.fillText('θ', mlx - 4, mly + 5);
+
+      // Angle value below center
+      const deg = Math.round(angle * 180 / Math.PI);
+      ctx.fillStyle = 'rgba(240,192,64,0.80)';
+      ctx.font      = '13px Pretendard, sans-serif';
+      ctx.fillText(`θ = ${deg < 0 ? deg + 360 : deg}°`, cx + R * 0.15, cy + R * 0.28);
+
+      // ── Point on circle ────────────────────────────────────────────────
+      ctx.beginPath(); ctx.arc(px, py, 7, 0, TWO_PI);
+      ctx.fillStyle   = '#ffffff';
+      ctx.shadowColor = '#5af5d8'; ctx.shadowBlur = 14;
+      ctx.fill(); ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(px, py, 3.5, 0, TWO_PI);
+      ctx.fillStyle = '#5af5d8'; ctx.fill();
+
+      // ── Coordinate label ───────────────────────────────────────────────
+      const reS  = w.re.toFixed(2), imS = w.im.toFixed(2);
+      const sign = w.im >= 0 ? '+' : '';
+      const coordTxt = `(${reS}, ${imS}) = ${reS}${sign}${imS}i`;
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.font      = '13px Pretendard, sans-serif';
+      const lx = px > cx ? px + 12 : px - ctx.measureText(coordTxt).width - 12;
+      const ly = py < cy ? py - 14  : py + 20;
+      ctx.fillText(coordTxt, lx, ly);
+
+      // ── Orbit power dots (revealed one-by-one after correct answer) ────
+      if (launchAnimDots > 0) {
+        let pow  = { re: 1, im: 0 };
+        let prevX = cx, prevY = cy;  // start connecting line from origin
+        const sups = ['¹','²','³','⁴','⁵','⁶','⁷','⁸'];
+        for (let k = 1; k <= Math.min(launchAnimDots, launchPeriod); k++) {
+          pow = cmul(pow, w);
+          const dotX    = cx + pow.re * R;
+          const dotY    = cy - pow.im * R;
+          const isFinal = k === launchPeriod;
+
+          // Dashed arc-connector from previous position
+          ctx.beginPath(); ctx.moveTo(prevX, prevY); ctx.lineTo(dotX, dotY);
+          ctx.strokeStyle = 'rgba(90,245,216,0.22)';
+          ctx.lineWidth   = 1; ctx.setLineDash([3, 6]);
+          ctx.stroke(); ctx.setLineDash([]);
+
+          // Dot
+          ctx.beginPath(); ctx.arc(dotX, dotY, isFinal ? 8 : 5, 0, TWO_PI);
+          ctx.fillStyle   = isFinal ? '#34d399' : 'rgba(90,245,216,0.88)';
+          ctx.shadowColor = isFinal ? '#34d399' : '#5af5d8';
+          ctx.shadowBlur  = isFinal ? 20 : 10;
+          ctx.fill(); ctx.shadowBlur = 0;
+
+          // Power superscript label
+          ctx.fillStyle = isFinal ? '#34d399' : 'rgba(90,245,216,0.78)';
+          ctx.font      = 'bold 11px Pretendard, sans-serif';
+          ctx.fillText(`w${sups[k-1]}${isFinal ? ' = 1 ✓' : ''}`, dotX + 9, dotY - 7);
+
+          prevX = dotX; prevY = dotY;
+        }
+      }
+    }
+  }
+
+  // ── Origin dot ───────────────────────────────────────────────────────────
+  ctx.beginPath(); ctx.arc(cx, cy, 4, 0, TWO_PI);
+  ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fill();
+
+  // ── Orion II rocket ───────────────────────────────────────────────────────
+  // Launch pad anchor: just below the unit circle
+  const rStartX = cx;
+  const rStartY = cy + R * 0.82;
+  const s       = R * 0.19;   // rocket scale
+
+  // Rocket position
+  let rocketX = rStartX, rocketY = rStartY;
+  if (launchLiftoff) {
+    // Quadratic ease-in: slow start → rapid acceleration
+    const tNorm = Math.min(launchLiftT / LAUNCH_LIFT_DUR, 1.25);
+    rocketX = rStartX + Math.sin(globalTime * 2.2 + launchLiftT * 4) * s * 0.14;
+    rocketY = rStartY - tNorm * tNorm * (canvas.height + R) * 0.92;
+  }
+
+  // ── Smoke trail (analytically sampled past positions) ────────────────────
+  if (launchLiftoff) {
+    const TRAIL = 36;
+    for (let i = TRAIL; i >= 1; i--) {
+      const pT  = Math.max(0, Math.min((launchLiftT - i * 0.048) / LAUNCH_LIFT_DUR, 1.25));
+      const pX  = rStartX + Math.sin(pT * 14) * s * 0.10;
+      const pY  = rStartY - pT * pT * (canvas.height + R) * 0.92;
+      const age = i / TRAIL;               // 1 = oldest, 0 = newest
+      const sr  = s * (0.18 + age * 0.48);
+      const al  = (1 - age) * 0.48;
+      const sg  = ctx.createRadialGradient(pX, pY, 0, pX, pY, sr);
+      sg.addColorStop(0,   `rgba(220,200,170,${al * 0.9})`);
+      sg.addColorStop(0.55,`rgba(180,160,140,${al})`);
+      sg.addColorStop(1,    'rgba(150,130,120,0)');
+      ctx.beginPath(); ctx.arc(pX, pY, sr, 0, TWO_PI);
+      ctx.fillStyle = sg; ctx.fill();
+    }
+
+    // Ground smoke bloom at pad origin (expands & fades)
+    const sT    = Math.min(launchLiftT / 1.2, 1.0);
+    const bAlpha = Math.max(0, 0.55 - sT * 0.60);
+    if (bAlpha > 0.01) {
+      for (let k = 0; k < 5; k++) {
+        const kr  = s * (0.35 + k * 0.18 + sT * 0.55);
+        const kx  = rStartX + (k % 2 === 0 ? 1 : -1) * s * 0.22 * sT;
+        const ky  = rStartY + s * 0.05;
+        const kg  = ctx.createRadialGradient(kx, ky, 0, kx, ky, kr);
+        kg.addColorStop(0,   `rgba(255,210,130,${bAlpha * 0.9})`);
+        kg.addColorStop(0.45,`rgba(200,170,130,${bAlpha})`);
+        kg.addColorStop(1,    'rgba(180,140,110,0)');
+        ctx.beginPath(); ctx.arc(kx, ky, kr, 0, TWO_PI);
+        ctx.fillStyle = kg; ctx.fill();
+      }
+    }
+
+    // Screen flash at ignition
+    if (launchLiftT < 0.18) {
+      const fl = (0.18 - launchLiftT) / 0.18;
+      ctx.fillStyle = `rgba(255,200,100,${fl * 0.22})`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  // Draw rocket only while on-screen
+  if (rocketY > -s * 4) {
+    const fk  = 0.88 + 0.12 * Math.sin(globalTime * 41);      // fast flicker
+    const fk2 = 0.86 + 0.14 * Math.cos(globalTime * 29 + 1.2);
+
+    ctx.save();
+    ctx.translate(rocketX, rocketY);
+    // Rocket nose points UP → engine nozzle at +y (below in canvas)
+
+    // ── Engine fire (only during liftoff) ──────────────────────────────────
+    if (launchLiftoff) {
+      const tFire = Math.min(launchLiftT / LAUNCH_LIFT_DUR, 1.0);
+      const pLen  = s * (1.8 + tFire * 5.5) * fk;
+      const hw    = s * 0.19;
+      const ny    = s * 0.62;   // nozzle y position (bottom of rocket body)
+
+      // Outer transparent glow bloom
+      const og = ctx.createRadialGradient(0, ny + pLen * 0.35, 0, 0, ny, pLen * 1.15);
+      og.addColorStop(0,   `rgba(255,90,20,${0.38 * tFire})`);
+      og.addColorStop(0.5, `rgba(255,50,10,${0.20 * tFire})`);
+      og.addColorStop(1,    'rgba(255,30,10,0)');
+      ctx.beginPath();
+      ctx.ellipse(0, ny + pLen * 0.48, s * 0.62, pLen * 0.72, 0, 0, TWO_PI);
+      ctx.fillStyle = og; ctx.fill();
+
+      // Red / deep-orange outer cone
+      ctx.beginPath();
+      ctx.moveTo(-hw * 1.15 * fk2, ny + s * 0.04);
+      ctx.quadraticCurveTo(-hw * 1.55 * fk, ny + pLen * 0.52, -hw * 0.22, ny + pLen);
+      ctx.lineTo( hw * 0.22, ny + pLen);
+      ctx.quadraticCurveTo( hw * 1.55 * fk, ny + pLen * 0.52,  hw * 1.15 * fk2, ny + s * 0.04);
+      ctx.closePath();
+      const rc = ctx.createLinearGradient(0, ny, 0, ny + pLen);
+      rc.addColorStop(0,   `rgba(255,140,30,${0.82 * tFire * fk})`);
+      rc.addColorStop(0.38,`rgba(255,75,15,${0.68 * tFire})`);
+      rc.addColorStop(1,    'rgba(255,40,10,0)');
+      ctx.fillStyle = rc; ctx.fill();
+
+      // Amber / yellow mid cone
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.80, ny + s * 0.04);
+      ctx.quadraticCurveTo(-hw * 0.92 * fk2, ny + pLen * 0.44, -hw * 0.08, ny + pLen * 0.82);
+      ctx.lineTo( hw * 0.08, ny + pLen * 0.82);
+      ctx.quadraticCurveTo( hw * 0.92 * fk2, ny + pLen * 0.44,  hw * 0.80, ny + s * 0.04);
+      ctx.closePath();
+      const mc = ctx.createLinearGradient(0, ny, 0, ny + pLen * 0.82);
+      mc.addColorStop(0,   `rgba(255,230,80,${0.92 * tFire * fk})`);
+      mc.addColorStop(0.3, `rgba(255,175,40,${0.80 * tFire})`);
+      mc.addColorStop(0.7, `rgba(255,100,20,${0.60 * tFire})`);
+      mc.addColorStop(1,    'rgba(255,55,10,0)');
+      ctx.fillStyle = mc; ctx.fill();
+
+      // Bright white-yellow inner core (diamond flame)
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.32, ny + s * 0.05);
+      ctx.quadraticCurveTo(-hw * 0.20 * fk, ny + pLen * 0.24, 0, ny + pLen * 0.46);
+      ctx.quadraticCurveTo( hw * 0.20 * fk, ny + pLen * 0.24,  hw * 0.32, ny + s * 0.05);
+      ctx.closePath();
+      const ic = ctx.createLinearGradient(0, ny, 0, ny + pLen * 0.46);
+      ic.addColorStop(0,    `rgba(255,255,245,${fk})`);
+      ic.addColorStop(0.35, `rgba(255,248,180,0.96)`);
+      ic.addColorStop(0.75, `rgba(255,200,60,0.70)`);
+      ic.addColorStop(1,    'rgba(255,140,30,0.10)');
+      ctx.fillStyle = ic; ctx.fill();
+
+      // Nozzle mouth glow
+      ctx.beginPath(); ctx.ellipse(0, ny, hw * 1.05, s * 0.07, 0, 0, TWO_PI);
+      ctx.fillStyle   = `rgba(255,240,190,${0.75 * fk * tFire})`;
+      ctx.shadowColor = '#ffdd80'; ctx.shadowBlur = 22 * tFire;
+      ctx.fill(); ctx.shadowBlur = 0;
+    }
+
+    // ── Rocket body ─────────────────────────────────────────────────────────
+    drawSlsRocket2D(ctx, s * 0.72, { flame: 0, detail: 1 });
+
+    ctx.restore();
+
+    // ── Pre-launch: pulsing glow + label ─────────────────────────────────────
+    if (!launchLiftoff) {
+      const pulse = 0.5 + 0.5 * Math.sin(globalTime * 2.6);
+      const glG   = ctx.createRadialGradient(rocketX, rocketY, 0, rocketX, rocketY, s * 2.4);
+      glG.addColorStop(0, `rgba(90,245,216,${0.10 + 0.06 * pulse})`);
+      glG.addColorStop(1,  'rgba(90,245,216,0)');
+      ctx.beginPath(); ctx.arc(rocketX, rocketY, s * 2.4, 0, TWO_PI);
+      ctx.fillStyle = glG; ctx.fill();
+
+      ctx.fillStyle   = `rgba(90,245,216,${0.65 + 0.22 * pulse})`;
+      ctx.font        = 'bold 12px Pretendard, sans-serif';
+      ctx.shadowColor = '#5af5d8'; ctx.shadowBlur = 7;
+      ctx.fillText('SLS ORION', rocketX - 30, rocketY - s * 1.9);
+      ctx.shadowBlur = 0;
+    }
+
+    // ── Launch pad base (visible until rocket clears it) ──────────────────────
+    if (rocketY > rStartY - s * 2) {
+      ctx.fillStyle = 'rgba(140,158,178,0.55)';
+      ctx.fillRect(rStartX - s * 0.65, rStartY + s * 0.7, s * 1.3, s * 0.12);
+      // hold-down arms
+      for (let arm = -1; arm <= 1; arm += 2) {
+        ctx.beginPath();
+        ctx.moveTo(rStartX + arm * s * 0.22, rStartY + s * 0.60);
+        ctx.lineTo(rStartX + arm * s * 0.58, rStartY + s * 0.70);
+        ctx.strokeStyle = 'rgba(140,158,178,0.45)'; ctx.lineWidth = 2; ctx.stroke();
+      }
+    }
+  }
+}
+
+// ─── Draw: launch pad scene ──────────────────────────────────────────────────
+function drawLaunchPad() {
+  const ep = toScreen(EARTH_POS);
+  const er = PX * 0.55;
+
+  // Pad base: just to the right of Earth's visible limb
+  const padX = ep.x + er * 0.88;
+  const padY = ep.y;
+  const tH   = PX * 0.70;   // tower height
+  const tW   = PX * 0.046;  // tower beam half-width
+
+  // ── Gantry tower ─────────────────────────────────────────────────────────
+  ctx.fillStyle = 'rgba(160,175,200,0.60)';
+  ctx.fillRect(padX - tW * 0.5, padY - tH, tW, tH);
+
+  // Horizontal cross-arms
+  ctx.strokeStyle = 'rgba(160,175,200,0.38)';
+  ctx.lineWidth = 1;
+  for (let k = 0; k < 4; k++) {
+    const y = padY - tH * (k + 0.5) / 4;
+    ctx.beginPath();
+    ctx.moveTo(padX - tW * 3.8, y);
+    ctx.lineTo(padX + tW * 3.8, y);
+    ctx.stroke();
+  }
+
+  // Diagonal struts
+  ctx.strokeStyle = 'rgba(160,175,200,0.22)';
+  ctx.lineWidth = 0.7;
+  for (let k = 0; k < 3; k++) {
+    const y1 = padY - tH * (k + 0.5) / 4;
+    const y2 = padY - tH * (k + 1.5) / 4;
+    ctx.beginPath();
+    ctx.moveTo(padX + tW * 0.5, y1); ctx.lineTo(padX + tW * 3.8, y2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(padX - tW * 0.5, y1); ctx.lineTo(padX - tW * 3.8, y2); ctx.stroke();
+  }
+
+  // Concrete base slab
+  ctx.fillStyle = 'rgba(130,145,165,0.68)';
+  ctx.fillRect(padX - PX * 0.17, padY, PX * 0.34, PX * 0.055);
+
+  // ── Smoke & flame at pad base (post-ignition) ─────────────────────────────
+  if (launchLiftoff) {
+    const smokeT  = Math.min(launchLiftT / LAUNCH_LIFT_DUR, 1.0);
+    const sAlpha  = Math.max(0, 0.65 - smokeT * 0.80);
+    if (sAlpha > 0.01) {
+      const offsets = [[-0.07, 0], [0.07, 0], [0, -0.03], [-0.11, 0.02], [0.11, 0.02]];
+      offsets.forEach(([ox, oy], k) => {
+        const sr = PX * (0.09 + k * 0.045 + smokeT * 0.22);
+        const sx = padX + ox * PX * (1 + smokeT * 2.2);
+        const sy = padY + oy * PX + PX * 0.028;
+        const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+        sg.addColorStop(0,   `rgba(255,210,140,${sAlpha * 0.9})`);
+        sg.addColorStop(0.5, `rgba(200,178,148,${sAlpha})`);
+        sg.addColorStop(1,    'rgba(180,155,130,0)');
+        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fillStyle = sg; ctx.fill();
+      });
+    }
+  }
+
+  // ── Orion II ship ─────────────────────────────────────────────────────────
+  let shipLiftY = 0;
+  if (launchLiftoff) {
+    const ef = easeInOutCubic(Math.min(launchLiftT / LAUNCH_LIFT_DUR, 1));
+    shipLiftY = -PX * 4.2 * ef;
+  }
+
+  const shipX = padX;
+  const s     = PX * 0.22;  // ship scale
+  const rocketScale = s * 1.02;
+  const shipY = padY - rocketScale * 1.04 + shipLiftY;
+
+  ctx.save();
+  ctx.translate(shipX, shipY);
+
+  // Engine exhaust during liftoff
+  if (launchLiftoff) {
+    const tf       = Math.min(launchLiftT / 0.5, 1.0);
+    const plumeLen = s * (0.5 + tf * 1.8);
+    const eg       = ctx.createRadialGradient(0, s * 1.1, 0, 0, s * 0.9, plumeLen);
+    eg.addColorStop(0,   `rgba(255,245,205,${0.9 * tf})`);
+    eg.addColorStop(0.4, `rgba(255,145,38,${0.62 * tf})`);
+    eg.addColorStop(1,    'rgba(160,36,10,0)');
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.22, s * 0.8);
+    ctx.lineTo( s * 0.22, s * 0.8);
+    ctx.lineTo( s * 0.07 * tf, s * 0.8 + plumeLen);
+    ctx.lineTo(-s * 0.07 * tf, s * 0.8 + plumeLen);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(255,124,32,${0.66 * tf})`; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, s * 1.1, s * 0.75 * tf, 0, Math.PI * 2);
+    ctx.fillStyle = eg; ctx.fill();
+  }
+
+  drawSlsRocket2D(ctx, rocketScale, {
+    flame: launchLiftoff ? Math.min(launchLiftT / 0.5, 1.0) : 0,
+    detail: 1,
+  });
+
+  ctx.restore();
+
+  // "SLS ORION" label above ship (fades out during liftoff)
+  const labelAlpha = launchLiftoff ? Math.max(0, 1 - launchLiftT * 1.1) : 0.88;
+  if (labelAlpha > 0.02) {
+    ctx.save();
+    ctx.fillStyle   = `rgba(90,245,216,${labelAlpha})`;
+    ctx.font        = 'bold 12px Pretendard, sans-serif';
+    ctx.shadowColor = '#5af5d8'; ctx.shadowBlur = 8;
+    ctx.fillText('SLS ORION', shipX - 30, shipY - s * 2.0);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  // Pad label (only while on the pad)
+  if (!launchLiftoff) {
+    ctx.fillStyle = 'rgba(180,200,220,0.50)';
+    ctx.font      = '11px Pretendard, sans-serif';
+    ctx.fillText('LAUNCH COMPLEX Α-1', padX - 50, padY + PX * 0.12);
+  }
+}
+
+// ─── HUD helpers ─────────────────────────────────────────────────────────────
+function getMissionPhase() {
+  if (state.phase === 'win' || uiPhase === 'win') return { label: 'MISSION SUCCESS', cls: 'success' };
+  if (state.phase === 'lose' || uiPhase === 'lose') return { label: 'MISSION ABORT', cls: 'alert' };
+  if (uiPhase === 'start') return { label: 'LAUNCH VECTOR LOCKED', cls: '' };
+  if (uiPhase === 'launch') return { label: 'LAUNCH AUTHORIZATION', cls: 'warn' };
+  if (isFinalBoss && uiPhase === 'playing') return { label: 'FINAL CYCLE LOCK', cls: 'warn' };
+  if (shipTravel.active) return { label: 'ORBIT NODE TRANSFER', cls: '' };
+  if (cabs(csub(state.z, TARGET)) < 3) return { label: 'LUNAR APPROACH', cls: 'warn' };
+  if (clearedNodes.length > 0) return { label: 'COMPLEX ORDER NAVIGATION', cls: '' };
+  return { label: 'LAUNCH VECTOR LOCKED', cls: '' };
+}
+
+function updateHUD() {
+  document.getElementById('sv-psi').innerHTML   = fmtCKatex(state.psi);
+  document.getElementById('sv-z').innerHTML     = fmtCKatex(state.z);
+  document.getElementById('sv-dist').textContent = cabs(csub(state.z, TARGET)).toFixed(2);
+  document.getElementById('sv-adv').textContent  = `${Math.min(clearedNodes.length, REGULAR_NODE_COUNT)}/${REGULAR_NODE_COUNT}`;
+  document.getElementById('sv-rot').textContent  =
+    isFinalBoss ? `${finalSequenceIndex}/${finalPeriod || FINAL_PERIOD}` : `0/${FINAL_PERIOD}`;
+
+  const ul = document.getElementById('log-ul');
+  ul.innerHTML = '';
+  const fill = Math.max(0, 4 - state.log.length);
+  state.log.forEach((e, i) => {
+    const li = document.createElement('li');
+    li.className = 'log-item' + (i === 0 ? ' fresh' : '');
+    li.textContent = e;
+    ul.appendChild(li);
+  });
+  for (let i = 0; i < fill; i++) {
+    const li = document.createElement('li');
+    li.className = 'log-item'; li.textContent = '—';
+    ul.appendChild(li);
+  }
+
+  const ph = getMissionPhase();
+  const phEl = document.getElementById('phase-val');
+  phEl.textContent = ph.label;
+  phEl.className   = 'phase-val ' + ph.cls;
+}
+
+// ─── Boss plane draw ──────────────────────────────────────────────────────────
+let _bpW = 0, _bpH = 0;  // cached size for boss-plane-canvas
+
+function drawBossPlane() {
+  const slot = document.getElementById('boss-plane-slot');
+  const bpc  = document.getElementById('boss-plane-canvas');
+  if (!slot || !bpc) return;
+
+  const rect = slot.getBoundingClientRect();
+  const W = Math.round(rect.width), H = Math.round(rect.height);
+  if (W < 10 || H < 10) return;
+
+  // Position canvas exactly over the slot (global CSS gives it position:fixed already)
+  bpc.style.top     = rect.top  + 'px';
+  bpc.style.left    = rect.left + 'px';
+  bpc.style.display = 'block';
+  if (_bpW !== W || _bpH !== H) {
+    bpc.width  = _bpW = W;
+    bpc.height = _bpH = H;
+    bpc.style.width  = W + 'px';
+    bpc.style.height = H + 'px';
+  }
+
+  // Draw in LOCAL coordinates (0,0 = top-left of this canvas)
+  const bx = bpc.getContext('2d');
+  const cx = W / 2, cy = H / 2;
+  const R  = Math.min(W, H) * 0.37;
+
+  bx.clearRect(0, 0, W, H);
+
+  // ── Background ──────────────────────────────────────────────
+  bx.fillStyle = 'rgba(4,8,20,1)';
+  bx.fillRect(0, 0, W, H);
+
+  // ── Subtle grid ─────────────────────────────────────────────
+  bx.strokeStyle = 'rgba(90,245,216,0.06)';
+  bx.lineWidth = 1;
+  for (let t = -3; t <= 3; t++) {
+    if (t === 0) continue;
+    const gx = cx + t * R, gy = cy - t * R;
+    bx.beginPath(); bx.moveTo(gx, 4); bx.lineTo(gx, H-4); bx.stroke();
+    bx.beginPath(); bx.moveTo(4, gy); bx.lineTo(W-4, gy); bx.stroke();
+  }
+
+  // ── Axes ────────────────────────────────────────────────────
+  bx.strokeStyle = 'rgba(90,245,216,0.30)';
+  bx.lineWidth = 1.2;
+  bx.beginPath(); bx.moveTo(6, cy); bx.lineTo(W-6, cy); bx.stroke();
+  bx.beginPath(); bx.moveTo(cx, 6); bx.lineTo(cx, H-6); bx.stroke();
+  bx.fillStyle = 'rgba(90,245,216,0.30)';
+  bx.beginPath(); bx.moveTo(W-6,cy); bx.lineTo(W-14,cy-4); bx.lineTo(W-14,cy+4); bx.fill();
+  bx.beginPath(); bx.moveTo(cx,6);   bx.lineTo(cx-4,14);   bx.lineTo(cx+4,14);   bx.fill();
+  bx.font = '10px Pretendard, monospace';
+  bx.fillStyle = 'rgba(90,245,216,0.50)';
+  bx.textAlign = 'left';  bx.textBaseline = 'alphabetic';
+  bx.fillText('Re', W-22, cy-5);
+  bx.fillText('Im', cx+5, 16);
+  bx.fillText('1',  cx+R+4, cy+12);
+  bx.textAlign = 'right';
+  bx.fillText('-1', cx-R-2, cy+12);
+  bx.textAlign = 'left';
+  bx.fillText('i',  cx+4, cy-R+4);
+  bx.fillText('-i', cx+4, cy+R+12);
+
+  // ── Unit circle ─────────────────────────────────────────────
+  bx.beginPath();
+  bx.arc(cx, cy, R, 0, Math.PI * 2);
+  bx.strokeStyle = 'rgba(90,245,216,0.22)';
+  bx.lineWidth = 1.2;
+  bx.setLineDash([4, 4]);
+  bx.stroke();
+  bx.setLineDash([]);
+
+  // ── nth roots of unity ──────────────────────────────────────
+  const n     = finalPeriod;
+  const pulse = 0.65 + 0.35 * Math.sin(globalTime * 4.5);
+
+  for (let k = 0; k < n; k++) {
+    const angle    = (2 * Math.PI * (k + 1)) / n;  // k=0→ζ¹, k=1→ζ², …
+    const px       = cx + R * Math.cos(angle);
+    const py       = cy - R * Math.sin(angle);      // canvas Y flipped
+    const isLocked = k < finalSequenceIndex;
+    const isTarget = k === finalSequenceIndex;
+
+    if (isLocked) {
+      bx.beginPath(); bx.moveTo(cx, cy); bx.lineTo(px, py);
+      bx.strokeStyle = 'rgba(88,220,140,0.25)'; bx.lineWidth = 1; bx.stroke();
+      bx.beginPath(); bx.arc(px, py, 7, 0, Math.PI * 2);
+      bx.fillStyle = '#58dc8c';
+      bx.shadowColor = '#58dc8c'; bx.shadowBlur = 10; bx.fill(); bx.shadowBlur = 0;
+      bx.fillStyle = 'rgba(4,18,10,0.92)';
+      bx.font = 'bold 8px sans-serif';
+      bx.textAlign = 'center'; bx.textBaseline = 'middle';
+      bx.fillText('✓', px, py);
+
+    } else if (isTarget) {
+      bx.beginPath(); bx.moveTo(cx, cy); bx.lineTo(px, py);
+      bx.strokeStyle = `rgba(255,128,40,${0.55*pulse})`; bx.lineWidth = 1.8; bx.stroke();
+      bx.beginPath(); bx.arc(cx, cy, R * 0.28, 0, -angle, true);
+      bx.strokeStyle = `rgba(255,128,40,${0.38*pulse})`; bx.lineWidth = 1.4; bx.stroke();
+      const midA = angle / 2;
+      const lx = cx + R * 0.42 * Math.cos(midA);
+      const ly = cy - R * 0.42 * Math.sin(midA);
+      bx.font = 'bold 9px Pretendard, monospace';
+      bx.fillStyle = `rgba(255,168,80,${0.90*pulse})`;
+      bx.textAlign = 'center'; bx.textBaseline = 'middle';
+      bx.fillText(`${Math.round(angle*180/Math.PI)}°`, lx, ly);
+      bx.beginPath(); bx.arc(px, py, 11+2*pulse, 0, Math.PI*2);
+      bx.strokeStyle = `rgba(255,128,40,${0.28*pulse})`; bx.lineWidth = 1; bx.stroke();
+      bx.beginPath(); bx.arc(px, py, 7, 0, Math.PI*2);
+      bx.fillStyle = `rgba(255,128,40,${0.92*pulse})`;
+      bx.shadowColor = '#ff8028'; bx.shadowBlur = 18*pulse; bx.fill(); bx.shadowBlur = 0;
+
+    } else {
+      bx.beginPath(); bx.arc(px, py, 4, 0, Math.PI*2);
+      bx.fillStyle = 'rgba(90,245,216,0.16)'; bx.fill();
+    }
+
+    // tick at circle edge
+    const tx = cx + (R+5) * Math.cos(angle);
+    const ty = cy - (R+5) * Math.sin(angle);
+    bx.beginPath(); bx.arc(tx, ty, 1.5, 0, Math.PI*2);
+    bx.fillStyle = 'rgba(90,245,216,0.25)'; bx.fill();
+  }
+
+  // ── Origin dot ──────────────────────────────────────────────
+  bx.textAlign = 'left'; bx.textBaseline = 'alphabetic';
+  bx.beginPath(); bx.arc(cx, cy, 3.5, 0, Math.PI*2);
+  bx.fillStyle = 'rgba(90,245,216,0.75)';
+  bx.shadowColor = '#5af5d8'; bx.shadowBlur = 8; bx.fill(); bx.shadowBlur = 0;
+}
+
+// ─── Render loop ──────────────────────────────────────────────────────────────
+function render(ts) {
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts; globalTime += dt;
+
+  // ── Launch phase rendering ────────────────────────────────────────────────
+  if (uiPhase === 'launch') {
+    // Advance liftoff timer
+    if (launchLiftoff) {
+      launchLiftT += dt;
+      // When liftoff animation is done: switch to playing phase
+      if (launchLiftT >= LAUNCH_LIFT_DUR + 0.55 && !launchTransitioning) {
+        launchTransitioning = true;
+        doFadeTransition(() => {
+          document.getElementById('launch-panel').style.display = 'none';
+          document.getElementById('choice-panel').style.display = '';
+          uiPhase = 'playing';
+          launchTransitioning = false;
+          updateChoiceUI();   // 버튼과 currentChoices 동기화
+        });
+      }
+    }
+
+    if (uiPhase === 'launch') {
+      // Animate orbit dots one-by-one after correct answer
+      if (launchLiftoff && launchAnimDots < launchPeriod) {
+        launchDotTimer += dt;
+        if (launchDotTimer >= 0.28) {
+          launchAnimDots++;
+          launchDotTimer = 0;
+        }
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawLaunchComplexPlane();
+      updateHUD();
+      requestAnimationFrame(render);
+      return;
+    }
+  }
+
+  if (lunarDeparture.active) {
+    lunarDeparture.t = Math.min(lunarDeparture.t + dt, lunarDeparture.duration);
+    state.thrustTime = lunarDeparture.t > lunarDeparture.duration * 0.34 ? 0.35 : 0;
+    if (lunarDeparture.t >= lunarDeparture.duration) {
+      lunarDeparture.active = false;
+      state.thrustTime = 0;
+      startReturnTravel();
+    }
+  }
+
+  // ── Return-journey animation (after boss clear) ──────────────────────────
+  if (returnTravel.active) {
+    returnTravel.t = Math.min(returnTravel.t + dt / returnTravel.duration, 1);
+    const ef  = easeInOutCubic(returnTravel.t);
+    const b   = returnBezier;
+    const mt  = 1 - ef;
+    state.z = {
+      re: mt*mt*mt*b.p0.re + 3*mt*mt*ef*b.p1.re + 3*mt*ef*ef*b.p2.re + ef*ef*ef*b.p3.re,
+      im: mt*mt*mt*b.p0.im + 3*mt*mt*ef*b.p1.im + 3*mt*ef*ef*b.p2.im + ef*ef*ef*b.p3.im,
+    };
+    // 진행 방향을 미분으로 구해 선수(psi) 업데이트
+    const ef2 = Math.min(ef + 0.008, 1), mt2 = 1 - ef2;
+    const nxt = {
+      re: mt2*mt2*mt2*b.p0.re + 3*mt2*mt2*ef2*b.p1.re + 3*mt2*ef2*ef2*b.p2.re + ef2*ef2*ef2*b.p3.re,
+      im: mt2*mt2*mt2*b.p0.im + 3*mt2*mt2*ef2*b.p1.im + 3*mt2*ef2*ef2*b.p2.im + ef2*ef2*ef2*b.p3.im,
+    };
+    const dl = Math.hypot(nxt.re - state.z.re, nxt.im - state.z.im) || 1;
+    state.psi     = { re: (nxt.re - state.z.re) / dl, im: (nxt.im - state.z.im) / dl };
+    state.thrustTime = 0.35;
+    if (returnTravel.t >= 1) {
+      returnTravel.active = false;
+      state.z   = { re: b.p3.re, im: b.p3.im };
+      const finalDir = { re: b.p3.re - b.p2.re, im: b.p3.im - b.p2.im };
+      const finalLen = Math.hypot(finalDir.re, finalDir.im) || 1;
+      state.psi = { re: finalDir.re / finalLen, im: finalDir.im / finalLen };
+      state.thrustTime = 0;
+      if (!missionCompleteShown) {
+        missionCompleteShown = true;
+        pushLog('Return trajectory complete.');
+        showWinSummary();
+      }
+    }
+  }
+
+  // ── Ship travel animation update ─────────────────────────────────────────
+  if (shipTravel.active) {
+    shipTravel.t = Math.min(shipTravel.t + dt / shipTravel.duration, 1);
+    const ef = easeInOutCubic(shipTravel.t);
+    if (shipTravel.route?.type === 'outbound') {
+      state.z = outboundRoutePoint(shipTravel.route, ef);
+      state.psi = outboundRouteDirection(shipTravel.route, Math.min(ef, 0.988));
+    } else {
+      state.z = {
+        re: shipTravel.from.re + (shipTravel.to.re - shipTravel.from.re) * ef,
+        im: shipTravel.from.im + (shipTravel.to.im - shipTravel.from.im) * ef,
+      };
+      const d = { re: shipTravel.to.re - shipTravel.from.re, im: shipTravel.to.im - shipTravel.from.im };
+      const len = Math.hypot(d.re, d.im) || 1;
+      state.psi = { re: d.re / len, im: d.im / len };
+    }
+    // Keep engines burning throughout flight
+    state.thrustTime = 0.35;
+
+    // Accumulate trail samples in screen space
+    const sp = toScreen(state.z);
+    const last = shipTrailPts[shipTrailPts.length - 1];
+    if (!last || Math.hypot(sp.x - last.x, sp.y - last.y) > 3) {
+      shipTrailPts.push({ x: sp.x, y: sp.y, age: 0 });
+      if (shipTrailPts.length > 60) shipTrailPts.shift();
+    }
+
+    // When travel completes: finalise position
+    if (shipTravel.t >= 1) {
+      shipTravel.active = false;
+      state.z = { re: shipTravel.to.re, im: shipTravel.to.im };
+      shipTravel.route = null;
+      state.path.push({ re: state.z.re, im: state.z.im });
+      if (shipTravel.onDone) {
+        const cb = shipTravel.onDone;
+        shipTravel.onDone = null;
+        cb();
+      }
+    }
+  }
+
+  // Age and prune trail points (continue fading after travel ends)
+  shipTrailPts = shipTrailPts
+    .map(p => ({ ...p, age: p.age + dt }))
+    .filter(p => p.age < 1.4);
+
+  const k = 1 - Math.exp(-8 * dt);
+  // Keep camera shifted left so launch origin sits left-of-center.
+  // Horizontal: track ship re with a -2.0 bias so the right side stays open.
+  // Track ship position with a slight rightward bias to keep destination visible.
+  // 귀환 중에는 로켓 정중앙 추적, 일반 플레이는 우측 여백 확보
+  const camReTarget = returnTravel.active ? state.z.re : state.z.re + 3.5;
+  const camImTarget = returnTravel.active ? state.z.im : Math.max(-1, Math.min(6, state.z.im));
+  cam.re += (camReTarget - cam.re) * k;
+  cam.im += (camImTarget - cam.im) * k;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);   // bg3d canvas handles background
+
+  drawGrid();
+  drawOutboundFlightPath3D();
+  drawPath();
+  drawBurnPreview();
+  drawShipTravelFX();
+  drawEarth();
+  drawMoon();
+  drawNodes();
+  drawShip(dt);
+  updateHUD();
+  if (isFinalBoss && uiPhase === 'playing') {
+    drawBossPlane();
+  } else {
+    const _bpc = document.getElementById('boss-plane-canvas');
+    if (_bpc && _bpc.style.display !== 'none') _bpc.style.display = 'none';
+  }
+  if (lunarDeparture.active) drawLunarDepartureCutscene();
+
+  requestAnimationFrame(render);
+}
+
+initKatexLabels();
+requestAnimationFrame(ts => { lastTime = ts; render(ts); });
+
+// ─── Stage 2: Three.js Earth + Moon 3D spheres ───────────────────────────────
+// OrthographicCamera은 2D canvas toScreen()과 정확히 동기화됨:
+//   left = -(OX + cameraPan.x) / PX,  right = (canvas.width - OX - cameraPan.x) / PX
+//   top  = (OY + cameraPan.y) / PX,   bottom = -(canvas.height - OY - cameraPan.y) / PX
+//   camera.position = (cam.re, cam.im, 100)
+// → world (re, im)가 toScreen()과 동일한 픽셀로 투영됨
+(function initThreeMid() {
+  if (typeof THREE === 'undefined') return;
+
+  const midCanvas = document.getElementById('mid3d');
+  const renderer  = new THREE.WebGLRenderer({ canvas: midCanvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x000000, 0);   // transparent background
+
+  const scene = new THREE.Scene();
+
+  // OrthographicCamera: initialized with dummy values, synced every frame
+  const ortho = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 500);
+  ortho.position.set(0, 0, 100);
+
+  // ── Lighting ─────────────────────────────────────────────────────────────────
+  scene.add(new THREE.AmbientLight(0x8aa6d8, 3.4));
+  const sun = new THREE.DirectionalLight(0xffffff, 5.4);
+  sun.position.set(-1.2, 0.9, 1.5);   // upper-left: matches 2D highlight direction
+  scene.add(sun);
+  const frontFill = new THREE.DirectionalLight(0xdceeff, 2.8);
+  frontFill.position.set(0.2, 0.1, 2.2);
+  scene.add(frontFill);
+  const rimLight = new THREE.DirectionalLight(0x9bbcff, 1.4);
+  rimLight.position.set(1.5, -0.5, -1);
+  scene.add(rimLight);
+
+  // ── Planet texture maps ──────────────────────────────────────────────────────
+  const textureLoader = new THREE.TextureLoader();
+  textureLoader.setCrossOrigin('anonymous');
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  function loadPlanetTexture(url, useSRGB = true) {
+    const tex = textureLoader.load(url);
+    tex.anisotropy = maxAniso;
+    if (useSRGB && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  function createPhotoDiskTexture(url, { brightness = 0, contrast = 1, focusX = 0.5, focusY = 0.5, zoom = 1, minValue = 0 } = {}) {
+    const size = 1024;
+    const cnv = document.createElement('canvas');
+    cnv.width = size;
+    cnv.height = size;
+    const cx = cnv.getContext('2d', { willReadFrequently: true });
+    const fallback = cx.createRadialGradient(size * 0.45, size * 0.36, size * 0.04, size * 0.5, size * 0.5, size * 0.48);
+    fallback.addColorStop(0, 'rgba(255,255,255,0.95)');
+    fallback.addColorStop(0.55, 'rgba(145,165,190,0.90)');
+    fallback.addColorStop(1, 'rgba(40,48,66,0)');
+    cx.fillStyle = fallback;
+    cx.beginPath();
+    cx.arc(size / 2, size / 2, size * 0.49, 0, Math.PI * 2);
+    cx.fill();
+
+    const tex = new THREE.CanvasTexture(cnv);
+    tex.anisotropy = maxAniso;
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      cx.clearRect(0, 0, size, size);
+      const scale = Math.max(size / img.width, size / img.height) * zoom;
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      cx.drawImage(img, size / 2 - dw * focusX, size / 2 - dh * focusY, dw, dh);
+
+      try {
+        const frame = cx.getImageData(0, 0, size, size);
+        const data = frame.data;
+        const center = size / 2;
+        const radius = size * 0.49;
+        const feather = size * 0.035;
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const idx = (y * size + x) * 4;
+            const d = Math.hypot(x + 0.5 - center, y + 0.5 - center);
+            let mask = d <= radius - feather ? 1 : d < radius ? (radius - d) / feather : 0;
+            const lum = (data[idx] + data[idx + 1] + data[idx + 2]) / 3;
+            if (lum < 6 && d > radius * 0.36) mask = 0;
+            data[idx + 3] = Math.round(data[idx + 3] * mask);
+            if (mask > 0) {
+              data[idx]     = Math.max(minValue, Math.min(255, 128 + (data[idx]     - 128) * contrast + brightness));
+              data[idx + 1] = Math.max(minValue, Math.min(255, 128 + (data[idx + 1] - 128) * contrast + brightness));
+              data[idx + 2] = Math.max(minValue, Math.min(255, 128 + (data[idx + 2] - 128) * contrast + brightness));
+            }
+          }
+        }
+        cx.putImageData(frame, 0, 0);
+      } catch (err) {
+        // Keep the unprocessed photo visible if pixel reads are blocked.
+      }
+      tex.needsUpdate = true;
+    };
+    img.src = url;
+    return tex;
+  }
+
+  function createOrthographicEarthTexture(url, {
+    centerLon = 116,
+    centerLat = 34,
+    brightness = 28,
+    contrast = 1.12,
+  } = {}) {
+    const size = 1024;
+    const cnv = document.createElement('canvas');
+    cnv.width = size;
+    cnv.height = size;
+    const cx = cnv.getContext('2d', { willReadFrequently: true });
+    const tex = new THREE.CanvasTexture(cnv);
+    tex.anisotropy = maxAniso;
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+
+    const drawFallback = () => {
+      const g = cx.createRadialGradient(size * 0.43, size * 0.36, size * 0.05, size / 2, size / 2, size * 0.49);
+      g.addColorStop(0, '#d7f0ff');
+      g.addColorStop(0.45, '#4f94d8');
+      g.addColorStop(1, 'rgba(12,32,74,0)');
+      cx.fillStyle = g;
+      cx.beginPath();
+      cx.arc(size / 2, size / 2, size * 0.49, 0, Math.PI * 2);
+      cx.fill();
+      tex.needsUpdate = true;
+    };
+    drawFallback();
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const src = document.createElement('canvas');
+        src.width = img.width;
+        src.height = img.height;
+        const sx = src.getContext('2d', { willReadFrequently: true });
+        sx.drawImage(img, 0, 0);
+        const srcData = sx.getImageData(0, 0, src.width, src.height).data;
+        const out = cx.createImageData(size, size);
+        const dst = out.data;
+        const lon0 = centerLon * Math.PI / 180;
+        const lat0 = centerLat * Math.PI / 180;
+        const sinLat0 = Math.sin(lat0);
+        const cosLat0 = Math.cos(lat0);
+        const radius = size * 0.49;
+        const feather = size * 0.03;
+        const koreaLon = 127.8 * Math.PI / 180;
+        const koreaLat = 36.2 * Math.PI / 180;
+        let koreaPx = null;
+
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const dx = (x + 0.5 - size / 2) / radius;
+            const dy = -(y + 0.5 - size / 2) / radius;
+            const rho2 = dx * dx + dy * dy;
+            const di = (y * size + x) * 4;
+            if (rho2 > 1) continue;
+
+            const z = Math.sqrt(1 - rho2);
+            const lat = Math.asin(z * sinLat0 + dy * cosLat0);
+            const lon = lon0 + Math.atan2(dx, z * cosLat0 - dy * sinLat0);
+            const u = ((lon + Math.PI) / (Math.PI * 2) % 1 + 1) % 1;
+            const v = Math.max(0, Math.min(1, (Math.PI / 2 - lat) / Math.PI));
+            const ix = Math.max(0, Math.min(src.width - 1, Math.round(u * (src.width - 1))));
+            const iy = Math.max(0, Math.min(src.height - 1, Math.round(v * (src.height - 1))));
+            const si = (iy * src.width + ix) * 4;
+            const limb = 0.82 + 0.18 * z;
+            dst[di]     = Math.max(30, Math.min(255, (128 + (srcData[si]     - 128) * contrast + brightness) * limb));
+            dst[di + 1] = Math.max(30, Math.min(255, (128 + (srcData[si + 1] - 128) * contrast + brightness) * limb));
+            dst[di + 2] = Math.max(42, Math.min(255, (128 + (srcData[si + 2] - 128) * contrast + brightness) * limb));
+            const edge = Math.sqrt(rho2) * radius;
+            dst[di + 3] = edge < radius - feather ? 255 : Math.round(255 * (radius - edge) / feather);
+          }
+        }
+
+        const kx = Math.cos(koreaLat) * Math.sin(koreaLon - lon0);
+        const ky = cosLat0 * Math.sin(koreaLat) - sinLat0 * Math.cos(koreaLat) * Math.cos(koreaLon - lon0);
+        const kz = sinLat0 * Math.sin(koreaLat) + cosLat0 * Math.cos(koreaLat) * Math.cos(koreaLon - lon0);
+        if (kz > 0) koreaPx = { x: size / 2 + kx * radius, y: size / 2 - ky * radius };
+
+        cx.putImageData(out, 0, 0);
+        if (koreaPx) {
+          cx.save();
+          cx.strokeStyle = 'rgba(255,255,255,0.95)';
+          cx.fillStyle = 'rgba(255,210,70,0.95)';
+          cx.lineWidth = 4;
+          cx.beginPath();
+          cx.arc(koreaPx.x, koreaPx.y, size * 0.012, 0, Math.PI * 2);
+          cx.fill();
+          cx.stroke();
+          cx.restore();
+        }
+        tex.needsUpdate = true;
+      } catch (err) {
+        drawFallback();
+      }
+    };
+    img.src = url;
+    return tex;
+  }
+
+  const earthMap = createPhotoDiskTexture(
+    EARTH_TEXTURE_URL,
+    { brightness: 46, contrast: 1.10, focusX: 0.46, focusY: 0.48, zoom: 1.0, minValue: 24 }
+  );
+  const moonMap = createPhotoDiskTexture(
+    MOON_TEXTURE_URL,
+    { brightness: 58, contrast: 1.18 }
+  );
+
+  // ── Earth sphere ──────────────────────────────────────────────────────────────
+  const earthGeo  = new THREE.PlaneGeometry(2, 2);
+  const earthMat  = new THREE.MeshBasicMaterial({
+    color:       0xffffff,
+    map:         earthMap,
+    transparent: true,
+    alphaTest:   0.02,
+    depthWrite:  false,
+    toneMapped:  false,
+    side:        THREE.DoubleSide,
+  });
+  const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+  earthMesh.renderOrder = 2;
+  scene.add(earthMesh);
+
+  // Atmosphere shell: BackSide sphere slightly larger → limb glow effect
+  const atmMat = new THREE.MeshPhongMaterial({
+    color:       0x3a90ff,
+    transparent: true,
+    opacity:     0.16,
+    side:        THREE.BackSide,
+    depthWrite:  false,
+  });
+  const atmMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 32), atmMat);
+  scene.add(atmMesh);
+
+  // Outer faint halo (additive)
+  const haloMat = new THREE.MeshBasicMaterial({
+    color:       0x5af5d8,
+    transparent: true,
+    opacity:     0.04,
+    side:        THREE.BackSide,
+    depthWrite:  false,
+  });
+  const haloMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 32), haloMat);
+  scene.add(haloMesh);
+
+  // ── Moon sphere ───────────────────────────────────────────────────────────────
+  const moonGeo  = new THREE.PlaneGeometry(2, 2);
+  const moonMat  = new THREE.MeshBasicMaterial({
+    color:       0xffffff,
+    map:         moonMap,
+    transparent: true,
+    alphaTest:   0.02,
+    depthWrite:  false,
+    toneMapped:  false,
+    side:        THREE.DoubleSide,
+  });
+  const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+  moonMesh.renderOrder = 2;
+  scene.add(moonMesh);
+
+  // Moon corona: faint BackSide halo
+  const moonHaloMat = new THREE.MeshPhongMaterial({
+    color:       0xbbc8dd,
+    transparent: true,
+    opacity:     0.18,
+    side:        THREE.BackSide,
+    depthWrite:  false,
+  });
+  const moonHaloMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 32), moonHaloMat);
+  scene.add(moonHaloMesh);
+
+  // ══════════════════════════════════════════════════════════════════════════════
+  // Stage 3 — orbit node beacons, Orion spacecraft mesh, L2 destination ring
+  // ══════════════════════════════════════════════════════════════════════════════
+
+  // ── Node beacons ──────────────────────────────────────────────────────────────
+  const nodeRegular = nodes.filter(n => !n.finalBoss);
+
+  function createModuleMaterial(color, emissive = 0x061018, opacity = 0.92) {
+    return new THREE.MeshPhongMaterial({
+      color,
+      emissive,
+      shininess: 58,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    });
+  }
+
+  function createOrbitalModuleMesh(node, idx) {
+    const g = new THREE.Group();
+    g.position.set(node.position.re, node.position.im, 0.16);
+    g.userData.moduleIndex = idx;
+    const hullMat = createModuleMaterial(0xdce8ee, 0x071014, 0.88);
+    const panelMat = createModuleMaterial(0x1c6faa, 0x031426, 0.82);
+    const darkMat = createModuleMaterial(0x222a34, 0x030405, 0.88);
+    const accentMat = createModuleMaterial(0x78e5ff, 0x053438, 0.70);
+    g.userData.materials = [hullMat, panelMat, darkMat, accentMat];
+
+    const addBox = (w, h, d, x, y, z, mat, rz = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.rotation.z = rz;
+      g.add(m);
+      return m;
+    };
+    const addCyl = (r, h, x, y, z, mat, rz = Math.PI / 2) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 18), mat);
+      m.position.set(x, y, z);
+      m.rotation.z = rz;
+      g.add(m);
+      return m;
+    };
+    const addPanelPair = (span = 0.58, w = 0.34, h = 0.12, y = 0, rz = 0) => {
+      addBox(w, h, 0.018, -span, y, 0, panelMat, rz);
+      addBox(w, h, 0.018,  span, y, 0, panelMat, -rz);
+      addBox(span * 1.35, 0.018, 0.018, 0, y, 0, darkMat);
+    };
+
+    if (node.moduleType === 'unity') {
+      addPanelPair(0.58, 0.40, 0.13);
+      addCyl(0.13, 0.62, 0, 0, 0, hullMat);
+      addCyl(0.08, 0.18, 0, 0, 0.09, accentMat, 0);
+    } else if (node.moduleType === 'lab') {
+      addPanelPair(0.62, 0.36, 0.12, -0.03);
+      addCyl(0.14, 0.76, 0, 0, 0, hullMat);
+      addBox(0.08, 0.28, 0.06, -0.22, 0, 0.08, accentMat);
+      addBox(0.08, 0.28, 0.06,  0.22, 0, 0.08, accentMat);
+    } else if (node.moduleType === 'kibo') {
+      addPanelPair(0.56, 0.32, 0.11, 0.07, 0.15);
+      addCyl(0.14, 0.58, -0.08, 0, 0, hullMat);
+      addBox(0.32, 0.24, 0.16, 0.28, 0, 0.02, hullMat);
+      addBox(0.20, 0.10, 0.08, 0.44, 0, 0.10, accentMat);
+    } else if (node.moduleType === 'cygnus') {
+      addPanelPair(0.42, 0.28, 0.14, 0, 0.55);
+      addCyl(0.15, 0.50, 0, 0, 0, hullMat, 0);
+      addCyl(0.10, 0.20, 0, -0.34, 0, darkMat, 0);
+      addBox(0.22, 0.10, 0.07, 0, 0.30, 0.08, accentMat);
+    } else if (node.moduleType === 'halo') {
+      addPanelPair(0.62, 0.38, 0.12, -0.03);
+      addCyl(0.18, 0.58, 0, 0, 0, hullMat);
+      addCyl(0.09, 0.10, -0.34, 0, 0, accentMat);
+      addCyl(0.09, 0.10,  0.34, 0, 0, accentMat);
+    } else {
+      addPanelPair(0.68, 0.42, 0.14);
+      addBox(0.32, 0.32, 0.20, 0, 0, 0, hullMat);
+      addBox(0.16, 0.42, 0.05, 0, 0.48, 0, panelMat, Math.PI / 2);
+      addCyl(0.07, 0.16, 0, 0, 0.16, accentMat, 0);
+    }
+
+    scene.add(g);
+    return g;
+  }
+
+  const nodeSolidMeshes = nodeRegular.map(node => {
+    const m = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.14, 1),
+      new THREE.MeshPhongMaterial({
+        color: 0x5af5d8, emissive: 0x0d4a3a,
+        shininess: 55, transparent: true, opacity: 0.88,
+      })
+    );
+    m.position.set(node.position.re, node.position.im, 0);
+    scene.add(m);
+    return m;
+  });
+
+  const nodeWireMeshes = nodeRegular.map(node => {
+    const m = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.22, 0),
+      new THREE.MeshBasicMaterial({
+        color: 0x5af5d8, wireframe: true,
+        transparent: true, opacity: 0.20,
+      })
+    );
+    m.position.set(node.position.re, node.position.im, 0);
+    scene.add(m);
+    return m;
+  });
+
+  const nodePointLights = nodeRegular.map(node => {
+    const l = new THREE.PointLight(0x5af5d8, 0, 5);
+    l.position.set(node.position.re, node.position.im, 0.8);
+    scene.add(l);
+    return l;
+  });
+
+  // ── L2 destination rings ──────────────────────────────────────────────────────
+  const l2Ring1 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.30, 0.022, 8, 48),
+    new THREE.MeshBasicMaterial({ color: 0xfc3d21, transparent: true, opacity: 0.78 })
+  );
+  l2Ring1.position.set(L2_POS.re, L2_POS.im, 0);
+  scene.add(l2Ring1);
+
+  const l2Ring2 = new THREE.Mesh(
+    new THREE.TorusGeometry(0.44, 0.012, 8, 48),
+    new THREE.MeshBasicMaterial({ color: 0xfc6030, transparent: true, opacity: 0.38 })
+  );
+  l2Ring2.position.set(L2_POS.re, L2_POS.im, 0);
+  scene.add(l2Ring2);
+
+  const l2Core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.10, 1),
+    new THREE.MeshPhongMaterial({ color: 0xfc3d21, emissive: 0x881400, shininess: 60, transparent: true, opacity: 0.90 })
+  );
+  l2Core.position.set(L2_POS.re, L2_POS.im, 0);
+  scene.add(l2Core);
+
+  const l2Light = new THREE.PointLight(0xff3d21, 1.2, 6);
+  l2Light.position.set(L2_POS.re, L2_POS.im, 1);
+  scene.add(l2Light);
+
+  // ── SLS (Space Launch System) + Orion 3D mesh ────────────────────────────────
+  const shipGroup3d = new THREE.Group();
+
+  // Material shortcuts
+  const matWhite  = new THREE.MeshPhongMaterial({ color: 0xeeecea, emissive: 0x0a0908, shininess: 55 });
+  const matOrange = new THREE.MeshPhongMaterial({ color: 0xd05010, emissive: 0x2c0d02, shininess: 18 });
+  const matDark   = new THREE.MeshPhongMaterial({ color: 0x282018, emissive: 0x060402, shininess: 22 });
+  const matSilver = new THREE.MeshPhongMaterial({ color: 0xc0ccd8, emissive: 0x080a0c, shininess: 80 });
+
+  // ── Core Stage — large white cylinder ────────────────────────────────────────
+  const coreBot = new THREE.Mesh(new THREE.CylinderGeometry(0.090, 0.090, 0.20, 14), matWhite);
+  coreBot.position.set(0, -0.06, 0);
+  shipGroup3d.add(coreBot);
+
+  // Orange foam / ET section (middle band)
+  const coreFoam = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.14, 14), matOrange);
+  coreFoam.position.set(0, 0.10, 0);
+  shipGroup3d.add(coreFoam);
+
+  const coreTop = new THREE.Mesh(new THREE.CylinderGeometry(0.080, 0.092, 0.10, 14), matWhite);
+  coreTop.position.set(0, 0.22, 0);
+  shipGroup3d.add(coreTop);
+
+  // ── ICPS / Upper stage ────────────────────────────────────────────────────────
+  const icps = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.078, 0.12, 12), matWhite);
+  icps.position.set(0, 0.33, 0);
+  shipGroup3d.add(icps);
+
+  // ── Orion Service Module ──────────────────────────────────────────────────────
+  const sm = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.055, 0.10, 12), matWhite);
+  sm.position.set(0, 0.44, 0);
+  shipGroup3d.add(sm);
+
+  // Orion ESA solar panel pair (X-shaped, 4 panels)
+  const smPanelMat = new THREE.MeshPhongMaterial({ color: 0x0a1830, emissive: 0x04080f, shininess: 12 });
+  [[0.22, 0],[-0.22, 0],[0, 0.22],[0, -0.22]].forEach(([px, pz]) => {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.018), smPanelMat);
+    sp.position.set(px, 0.44, pz);
+    if (pz !== 0) sp.rotation.y = Math.PI / 2;
+    shipGroup3d.add(sp);
+  });
+
+  // ── Orion Crew Module (conical capsule) ────────────────────────────────────────
+  const cm = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.050, 0.09, 12), matSilver);
+  cm.position.set(0, 0.535, 0);
+  shipGroup3d.add(cm);
+
+  // Crew module window (amber)
+  const cmWin = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 8, 8),
+    new THREE.MeshPhongMaterial({ color: 0xffcc44, emissive: 0x604010, transparent: true, opacity: 0.90 })
+  );
+  cmWin.position.set(0.028, 0.535, 0.032);
+  shipGroup3d.add(cmWin);
+
+  // ── Launch Abort System (LAS) — black tower ───────────────────────────────────
+  const lasTower = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.008, 0.20, 6),
+    new THREE.MeshPhongMaterial({ color: 0x181818, emissive: 0x040404 })
+  );
+  lasTower.position.set(0, 0.685, 0);
+  shipGroup3d.add(lasTower);
+
+  const lasMotor = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.020, 0.008, 0.055, 8),
+    new THREE.MeshPhongMaterial({ color: 0x1c1c1c })
+  );
+  lasMotor.position.set(0, 0.812, 0);
+  shipGroup3d.add(lasMotor);
+
+  // ── Two Solid Rocket Boosters (SRBs) ─────────────────────────────────────────
+  [-0.140, 0.140].forEach(x => {
+    // SRB body (white)
+    const srb = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.42, 10), matWhite);
+    srb.position.set(x, 0.04, 0);
+    shipGroup3d.add(srb);
+
+    // SRB orange band
+    const srbO = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.10, 10), matOrange);
+    srbO.position.set(x, 0.06, 0);
+    shipGroup3d.add(srbO);
+
+    // SRB nose
+    const srbNose = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.12, 10), matWhite);
+    srbNose.position.set(x, 0.30, 0);
+    shipGroup3d.add(srbNose);
+
+    // SRB nozzle
+    const srbNozzle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.030, 0.055, 8), matDark
+    );
+    srbNozzle.position.set(x, -0.225, 0);
+    shipGroup3d.add(srbNozzle);
+  });
+
+  // ── Core RS-25 engine nozzle cluster (4 bells) ───────────────────────────────
+  [[-0.038,-0.038],[0.038,-0.038],[-0.038,0.038],[0.038,0.038]].forEach(([ox,oz]) => {
+    const bell = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.026, 0.055, 8), matDark
+    );
+    bell.position.set(ox, -0.195, oz);
+    shipGroup3d.add(bell);
+  });
+
+  // ── Engine glow ───────────────────────────────────────────────────────────────
+  const engineLight3d = new THREE.PointLight(0xff7722, 0, 7);
+  engineLight3d.position.set(0, -0.38, 0);
+  shipGroup3d.add(engineLight3d);
+
+  scene.add(shipGroup3d);
+  shipGroup3d.visible = false; // hidden until 'playing'
+
+  // ── Resize ────────────────────────────────────────────────────────────────────
+  window.addEventListener('resize', () => {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    // camera frustum synced each frame
+  });
+
+  // ── Animate ───────────────────────────────────────────────────────────────────
+  function animateMid(ts) {
+    requestAnimationFrame(animateMid);
+    const t = ts * 0.001;
+
+    // Sync OrthographicCamera with 2D canvas toScreen() projection
+    const ox = OX + cameraPan.x;
+    const oy = OY + cameraPan.y;
+    ortho.left   = -(ox / PX);
+    ortho.right  = (canvas.width  - ox) / PX;
+    ortho.top    = oy / PX;
+    ortho.bottom = -(canvas.height - oy) / PX;
+    ortho.updateProjectionMatrix();
+    ortho.position.set(cam.re, cam.im, 100);
+
+    // Earth: bright photo disk kept fully facing the camera.
+    const er = 0.76;
+    earthMesh.position.set(EARTH_POS.re, EARTH_POS.im, 0.03);
+    earthMesh.scale.set(er, er, 1);
+    earthMesh.rotation.set(0, 0, 0);
+    atmMesh.position.copy(earthMesh.position);
+    atmMesh.scale.setScalar(er * 1.12);
+    haloMesh.position.copy(earthMesh.position);
+    haloMesh.scale.setScalar(er * 1.85);
+
+    // Moon: bright photo disk kept fully facing the camera.
+    const mr = 0.72;
+    moonMesh.position.set(MOON_POS.re, MOON_POS.im, 0.03);
+    moonMesh.scale.set(mr, mr, 1);
+    moonMesh.rotation.set(0, 0, 0);
+    moonHaloMesh.position.copy(moonMesh.position);
+    moonHaloMesh.scale.setScalar(mr * 1.42);
+
+    // ── Stage 3: node beacons ─────────────────────────────────────────────────
+    nodeRegular.forEach((node, i) => {
+      const solid  = nodeSolidMeshes[i];
+      const wire   = nodeWireMeshes[i];
+      const light  = nodePointLights[i];
+      const cleared = clearedNodes.includes(i);
+      const current = (i === currentNodeIndex) && uiPhase === 'playing';
+      const pulse   = 0.5 + 0.5 * Math.sin(t * 3.4 + i * 0.8);
+
+      // Colour
+      const col    = cleared ? 0x88ffb0 : current ? 0x5af5d8 : 0x2a8068;
+      const emCol  = cleared ? 0x2a8060 : current ? 0x0d4a3a : 0x061810;
+      solid.material.color.setHex(col);
+      solid.material.emissive.setHex(emCol);
+      solid.material.opacity = cleared ? 0.95 : current ? (0.78 + pulse * 0.18) : 0.40;
+      wire.material.color.setHex(col);
+      wire.material.opacity  = cleared ? 0.32 : current ? (0.14 + pulse * 0.14) : 0.08;
+
+      // Scale + rotation
+      const scl = cleared ? 1.0 : current ? (0.92 + pulse * 0.12) : 0.72;
+      solid.scale.setScalar(scl);
+      wire.scale.setScalar(scl * (1.0 + (current ? pulse * 0.18 : 0.06)));
+      solid.rotation.y = t * (current ? 1.4 : cleared ? 0.3 : 0.5);
+      solid.rotation.x = t * (current ? 0.7 : 0.22);
+      wire.rotation.y  = -t * (current ? 0.9 : 0.32);
+      wire.rotation.z  =  t * 0.14;
+
+      // Point light
+      light.intensity = cleared ? 0.45 : current ? (0.5 + pulse * 0.55) : 0;
+      light.color.setHex(col);
+    });
+
+    // ── Stage 3: L2 rings ─────────────────────────────────────────────────────
+    const l2p = 0.5 + 0.5 * Math.sin(t * 2.6 + 1.2);
+    l2Ring1.rotation.x = t * 0.60;
+    l2Ring1.rotation.y = t * 0.38;
+    l2Ring2.rotation.x = -t * 0.44;
+    l2Ring2.rotation.z =  t * 0.30;
+    l2Core.rotation.y  =  t * 1.1;
+    l2Core.rotation.x  =  t * 0.65;
+    l2Core.scale.setScalar(0.92 + l2p * 0.16);
+    l2Ring1.material.opacity = 0.62 + l2p * 0.22;
+    l2Light.intensity = 0.8 + l2p * 0.7;
+
+    // ── Stage 3: Orion spacecraft ─────────────────────────────────────────────
+    const shipVisible = uiPhase === 'playing' || uiPhase === 'win';
+    shipGroup3d.visible = shipVisible;
+
+    if (shipVisible) {
+      // Position: world (re, im) → Three.js (x, y)
+      shipGroup3d.position.set(state.z.re, state.z.im, 0.15);
+
+      // Rotation: nose points along psi direction (psi is complex heading)
+      // Model Y axis = nose direction; rotate Z so model +Y aligns with psi
+      shipGroup3d.rotation.z = Math.atan2(-state.psi.re, state.psi.im);
+
+      // Slight pitch/roll wobble for life
+      shipGroup3d.rotation.x = Math.sin(t * 0.7) * 0.04;
+
+      // Engine glow
+      const thrust = state.thrustTime > 0 ? state.thrustTime / 0.35 : 0;
+      engineLight3d.intensity = thrust * 2.2;
+    }
+
+    renderer.render(scene, ortho);
+  }
+  requestAnimationFrame(animateMid);
+})();
+
+// ─── Stage 1: Three.js 3D starfield background ────────────────────────────────
+(function initThreeBG() {
+  if (typeof THREE === 'undefined') { console.warn('Three.js not loaded'); return; }
+
+  const bgCanvas = document.getElementById('bg3d');
+  const renderer = new THREE.WebGLRenderer({ canvas: bgCanvas, antialias: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x080c18, 1);   // matches body background
+
+  const scene  = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(
+    55, window.innerWidth / window.innerHeight, 0.1, 2000
+  );
+  camera.position.set(0, 0, 90);
+
+  // ── Star particle field ──────────────────────────────────────────────────────
+  const COUNT = 3500;
+  const pos   = new Float32Array(COUNT * 3);
+  const col   = new Float32Array(COUNT * 3);
+
+  for (let i = 0; i < COUNT; i++) {
+    // Spherical random distribution
+    const r     = 180 + Math.random() * 520;
+    const theta = Math.random() * Math.PI * 2;
+    const phi   = Math.acos(2 * Math.random() - 1);
+    pos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+    pos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+    pos[i*3+2] = r * Math.cos(phi);
+
+    // Color palette: white / pale blue-white / game-cyan (#5af5d8)
+    const roll = Math.random();
+    if (roll < 0.10) {
+      col[i*3] = 0.353; col[i*3+1] = 0.961; col[i*3+2] = 0.847; // cyan
+    } else if (roll < 0.20) {
+      col[i*3] = 0.78;  col[i*3+1] = 0.85;  col[i*3+2] = 1.0;   // pale blue
+    } else {
+      col[i*3] = 1.0;   col[i*3+1] = 1.0;   col[i*3+2] = 1.0;   // white
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color',    new THREE.BufferAttribute(col, 3));
+
+  const mat = new THREE.PointsMaterial({
+    vertexColors:    true,
+    size:            1.3,
+    sizeAttenuation: true,
+    transparent:     true,
+    opacity:         0.88,
+  });
+
+  scene.add(new THREE.Points(geo, mat));
+
+  // ── Resize ────────────────────────────────────────────────────────────────────
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ── Animate: slow sinusoidal camera drift for depth parallax ─────────────────
+  function animateBG(ts) {
+    requestAnimationFrame(animateBG);
+    const t = ts * 0.001;
+    camera.position.x = Math.sin(t * 0.05) * 10;
+    camera.position.y = Math.cos(t * 0.037) * 7;
+    camera.lookAt(0, 0, 0);
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animateBG);
+})();
+</script>
+</body>
+</html>
